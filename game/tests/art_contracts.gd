@@ -2,6 +2,7 @@ extends SceneTree
 
 const Avatar := preload("res://player/avatar_visual.gd")
 const Ocean := preload("res://ocean/ocean.gd")
+const Raft := preload("res://sailing/raft.gd")
 const Ship := preload("res://assets/models/naval/galleon_r02.glb")
 var failed := false
 
@@ -39,4 +40,10 @@ func run() -> void:
 	root.add_child(hull)
 	verify(hull.find_children("*", "CollisionShape3D", true, false).size() >= 4,
 		"hull reference imports deck and hold colliders")
+	var finish := Raft.new()
+	root.add_child(finish)
+	verify(not finish.hull_trim[Vector2i.ZERO].has(Vector2i.DOWN),
+		"shared raft seams omit visual hull trim")
+	verify(finish.remove(Vector2i.DOWN) and finish.hull_trim[Vector2i.ZERO].has(Vector2i.DOWN),
+		"removing a module restores the exposed hull trim")
 	quit(1 if failed else 0)

@@ -12,32 +12,37 @@ Este entorno dispone de OpenGL por software y se preparó Mesa lavapipe en un di
 
 ## Referencia y decisiones
 
-Las referencias iniciales priorizan cascos curvos, aparejos y materiales diferenciados. La referencia posterior de *Voyagers of Nera* orienta la luz diurna, el agua turquesa, el contraste entre vegetación y piedra, flores de marea coral y ámbar, e identidad fantástica de las ruinas. MDFESTICAL usa sus propios diseños, relieves y modelos. El archivo [de arte](../asset_factory/sources/MPFB-CC0.md) documenta la licencia CC0 de la malla anatómica empleada.
+Las referencias iniciales priorizan cascos curvos, aparejos y materiales diferenciados. La referencia posterior de *Voyagers of Nera* orienta la luz diurna, el agua turquesa, el contraste entre vegetación y piedra, flores de marea coral y ámbar, e identidad fantástica de las ruinas. MDFESTICAL usa sus propios diseños, relieves y modelos. La Cartógrafa, los árboles de viento salino, los farallones, las flores, el aparejo y los relieves se diseñan y generan en el propio repositorio.
 
 | Área | R02 disponible | Diferencia visible o pendiente |
 | --- | --- | --- |
-| Personaje | Base anatómica MakeHuman, manos con dedos, cara, cabello, botas, cinturón, 53 articulaciones y diez clips de revisión | El vestuario requiere patronaje y simulación de telas. Escalada y combate tienen clips de arte y no tienen integración jugable |
-| Barcos | Balsa mejorada en partida, y balsa, velero, fragata y galeón en la galería. Jarcia, marcos, velas, cascos interpolados, quilla, cubierta, escalones y colisiones de piso de referencia | Los tres cascos grandes son referencias. Falta integrarlos como catálogos de construcción y validar una ruta peatonal completa por cada cubierta |
+| Personaje | Malla anatómica dibujada en secciones, dedos articulados, cara esculpida, mechones, chaqueta y botas originales, 53 articulaciones y diez clips | El vestuario requiere patronaje y simulación de telas. Escalada y combate tienen clips de arte y no tienen integración jugable |
+| Barcos | Balsa con cubierta propia, tracas de borde que se ajustan al plano, cámara al timón, y balsa, velero, fragata y galeón en la galería. Jarcia, marcos, velas, cascos interpolados, quilla y colisiones de piso | Los tres cascos grandes son referencias. Falta integrarlos como catálogos de construcción y validar una ruta peatonal completa por cada cubierta |
 | Océano | Cinco ondas direccionales, gradientes dinámicos, espuma, estela, absorción y refracción en la ruta compatible | Falta validar reflejos avanzados, rendimiento y olas en hardware real |
-| Isla | Relieve acentuado, caliza texturada, arena húmeda y vegetación condicionada por pendiente y humedad | Sigue siendo una isla acotada. Faltan cuevas y cascadas transitables, y una pasada adicional de vegetación |
+| Isla | Los farallones de las Puertas de Ámbar, roca estratificada, arena húmeda, árboles de copa profunda y flora coral de costa | Sigue siendo una isla acotada. Faltan cuevas y cascadas transitables, y una pasada adicional de vegetación |
 | Arrecife | Esponjas tubulares, algas animadas, coral de abanico, partículas, fauna articulada, caústicas aproximadas y niebla por profundidad | El pez tropical y la mantarraya tienen animación y recorridos decorativos. Tiburón, tortuga, ballena, leviatán y guardián siguen pendientes |
 | Templos | Columnas acanaladas, piedra mapeada, cámaras iluminadas y relieves luminosos propios sobre la planta jugable | Los dos recintos conservan una distribución pequeña. Quedan arquitectura modular más extensa y nuevas cámaras |
+
+### Comparación con la galería oficial
+
+- La [escena de navegación en aguas bajas](https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/2686630/193174121ad6129559e3cb8e08048daba412a0d3/ss_193174121ad6129559e3cb8e08048daba412a0d3.1920x1080.jpg) combina embarcaciones esbeltas, arena cálida y macizos altos. En MDFESTICAL esto se traduce en tracas que siguen el contorno de una balsa construible y en un acceso a la ensenada enmarcado por farallones propios.
+- La [costa de coral](https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/2686630/e844edd808dcdc92f829f8a5b4ef29dc2446caa4/ss_e844edd808dcdc92f829f8a5b4ef29dc2446caa4.1920x1080.jpg) concentra el anaranjado sobre roca clara y reserva azul oscuro para el canal. MDFESTICAL agrupa coral cobrizo y alterna turquesa de bajío con azul de mar abierto.
+- Los personajes de la referencia tienen vestuario por capas y siluetas expresivas. La Cartógrafa usa una silueta propia con chaqueta corta, pañuelo azafrán, botas y animación articulada. Sigue pendiente el pulido de las poses, la densidad de vestuario y el movimiento secundario.
 
 ## Producción y revisión
 
 ```bash
 tools/probe-art-stack.py
-tools/install-art-sources.sh
 tools/build-r02-art.sh
 tools/test.sh
 R02_RENDERER=gl_compatibility tools/visual-review.sh
 ```
 
-La producción verificada utiliza Blender 4.3, Python, NumPy y datos MakeHuman/MPFB CC0 fijados por SHA y sumas de comprobación. El juego está empaquetado con los GLB y no descarga herramientas durante la ejecución. Godot importa tangentes y LOD automáticos y comprime las texturas embebidas como Basis Universal. Las palmeras se agrupan con MultiMesh. Los materiales generados incluyen mapas de color y normal, además de rugosidad según el material.
+La producción verificada utiliza Blender 4.3, Python y NumPy. Las mallas, esqueleto, vestuario, materiales y animaciones del personaje se producen en `humanoid.py` a partir de parámetros originales. El juego está empaquetado con los GLB y no descarga herramientas durante la ejecución. Godot importa tangentes y LOD automáticos y comprime las texturas embebidas como Basis Universal. Las palmeras se agrupan con MultiMesh. Los materiales generados incluyen mapas de color y normal, además de rugosidad según el material.
 
 | Herramienta | Estado en esta entrega |
 | --- | --- |
-| Blender, Python, MakeHuman/MPFB | Ejecución headless verificada. Se emplean malla, esqueleto y pesos CC0, sin necesidad de ejecutar la aplicación MakeHuman |
+| Blender, Python, MakeHuman/MPFB | Blender y Python ejecutan los generadores. MakeHuman queda como formato de intercambio opcional. El juego compila sin sus datos |
 | Geometry Nodes, MB-Lab | Entrada por archivo Blender mediante el adaptador de intercambio. Los árboles que producen instancias requieren que el autor las realice antes de exportar. MB-Lab no está instalado |
 | ComfyUI, Hunyuan3D, TRELLIS | Adaptación por GLTF/GLB/OBJ del resultado de fuentes auditadas. Modelos y servicios no instalados. La reconstrucción de alta resolución se debe ejecutar en un equipo compatible y revisar antes de integrar |
 | Material Maker | Entrega por texturas PBR conectadas en Blender. No está instalado en Cloud |
@@ -45,4 +50,4 @@ La producción verificada utiliza Blender 4.3, Python, NumPy y datos MakeHuman/M
 
 El adaptador `asset_factory/blender_scripts/import_exchange.py` recibe `--input`, `--output` y un JSON `--provenance` con `source` y `license`. Usa `CC0-1.0` para catálogos públicos con licencia verificada u `Original-MDFESTICAL` para recursos propios. Este registro se conserva junto al GLB. El adaptador no identifica licencias por inferencia.
 
-El visor guarda 14 imágenes de escenas Godot en `builds/revision-visual-r02/`: personaje por ambos lados, costa, isla, océano, ambos templos, arrecife, fauna, cuatro barcos y el interior de referencia del galeón. Las capturas usan cámaras de control, incluida una vista del galeón en seco para inspeccionar su bodega. Las pruebas headless del juego y ENet se ejecutan por separado.
+El visor guarda 16 imágenes de escenas Godot en `builds/revision-visual-r02/`: personaje por ambos lados, costa, isla, océano, ambos templos, arrecife, fauna, cuatro barcos y el interior de referencia del galeón, una vista general de las Puertas de Ámbar y la cámara jugable al timón. Las capturas usan cámaras de control, incluida una vista del galeón en seco para inspeccionar su bodega. Las pruebas headless del juego y ENet se ejecutan por separado.

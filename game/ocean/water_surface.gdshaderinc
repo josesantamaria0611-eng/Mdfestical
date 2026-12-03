@@ -60,9 +60,9 @@ void fragment() {
 	optical_depth = clamp((-seabed.z / seabed.w) - (-VERTEX.z), 0., 32.);
 	shelf = exp(-optical_depth*.46);
 #endif
-	vec3 body = mix(vec3(.018,.085,.174),vec3(.047,.46,.39),shelf)*mix(.42,1.,daylight);
+	vec3 body = mix(vec3(.012,.067,.156),vec3(.044,.54,.417),shelf)*mix(.42,1.,daylight);
 	vec3 sky = mix(vec3(.35,.61,.72),vec3(.066,.27,.51),smoothstep(0.,.65,reflected.y));
-	vec3 water = mix(body,sky*mix(.31,.88,daylight),fresnel);
+	vec3 water = mix(body,sky*mix(.31,.74,daylight),fresnel);
 	float breaker = 1.-smoothstep(.09,1.25,abs(radius-26.45+.37*sin(wave_time*.83+p.y*.24)));
 	float lace = .63*sin(dot(p,vec2(1.38,1.77))+sin(p.y*3.1)+wave_time*.68)
 		+.25*cos(dot(p,vec2(-2.44,1.05))-.8*wave_time);

@@ -45,7 +45,7 @@ func run() -> void:
 	game.stage.add_child(view)
 	view.make_current()
 	if quick:
-		await shot("prueba-renderizador", Vector3(27,4.1,10.6), Vector3(29,.7,1), 56)
+		await shot("prueba-renderizador", Vector3(37.4,8.1,7.9), Vector3(22.0,3.7,-21.5), 56)
 		quit(0 if failures == 0 else 1)
 		return
 	var player: CharacterBody3D = game.avatars[1]
@@ -55,6 +55,7 @@ func run() -> void:
 	actor.rotation.y = 0
 	await shot("01-personaje-frente", hero + Vector3(.20,1.36,-2.04), hero + Vector3.UP*1.04, 50)
 	await shot("02-personaje-espalda", hero + Vector3(.26,1.47,2.03), hero + Vector3.UP*1.02, 50)
+	await shot("00-puertas-de-ambar", Vector3(37.4,8.1,7.9), Vector3(22.0,3.7,-21.5), 57)
 	await shot("03-costa", Vector3(24.6,4.4,6.9), Vector3(18.3,1.6,-10), 61)
 	await shot("04-isla", Vector3(42.0,24.,29.0), Vector3(-8.0,4.,-6.0), 58)
 	await shot("05-oceano-abierto", Vector3(100,5,-32), Vector3(204,0,-95), 59)
@@ -85,6 +86,21 @@ func run() -> void:
 				ship.position + Vector3(-.18,-.99,-2.87), 69)
 		ship.queue_free()
 		await process_frame
+	player.position = game.raft.deck.position + Vector3(0,.22,.43)
+	game.execute(1,"helm",Vector2i.ZERO)
+	game.execute(1,"anchor",Vector2i.ZERO)
+	game.camera.make_current()
+	game.yaw = -PI/2.0
+	game.pitch = -.28
+	Input.action_press("forward")
+	await create_timer(.85).timeout
+	await RenderingServer.frame_post_draw
+	var sailing := root.get_texture().get_image()
+	if sailing == null or sailing.save_png(folder.path_join("12-navegacion-jugable.png")) != OK:
+		failures += 1
+	else:
+		print("CAPTURE ", folder.path_join("12-navegacion-jugable.png"))
+	Input.action_release("forward")
 	quit(0 if failures == 0 else 1)
 
 func shot(label: String, eye: Vector3, target: Vector3, fov: float) -> void:

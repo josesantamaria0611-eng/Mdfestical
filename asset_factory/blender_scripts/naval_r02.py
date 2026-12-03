@@ -342,3 +342,47 @@ for side in (-1,1):
         wraps=[(x+.14*math.cos(i*math.pi/8),y-.052+.104*i/32,-.116+.13*math.sin(i*math.pi/8)) for i in range(33)]
         tube("Trinca de quilla",wraps,.018,hemp,6)
 finish("rig_live_r02")
+
+bpy.ops.object.select_all(action="SELECT")
+bpy.ops.object.delete(use_global=False)
+for index in range(8):
+    x=(index-3.5)*.231
+    lower=[];upper=[]
+    for row in range(22):
+        t=row/21
+        y=(t-.5)*1.91
+        wriggle=.010*math.sin(t*8+index*1.4)
+        curl=.032*(abs(2*t-1)**3)+.011*math.sin(t*8.1+index)
+        width=.112*(.88+.12*math.sin(math.pi*t))
+        lower.append((x-width+wriggle,y,.12+curl))
+        upper.append((x+width+wriggle,y,.12+curl-.004))
+    board=strip("Tabla de teca cortada a mano",lower,upper,rail if index in (0,4,7) else oak,.192)
+    bevel=board.modifiers.new("Redondeo de canto","BEVEL")
+    bevel.width=.027
+    bevel.segments=3
+    if index%3==0:
+        for y in (-.72,.69):
+            tube("Espiga visible",[(x,y,.129),(x+.001,y,.157)],.016,teak,9)
+finish("deck_live_r02")
+
+bpy.ops.object.select_all(action="SELECT")
+bpy.ops.object.delete(use_global=False)
+for course in range(4):
+    outer=[];inner=[]
+    for j in range(29):
+        t=j/28
+        extremity=abs(2*t-1)
+        y=(t-.5)*1.96
+        z=-.422+course*.126+.049*extremity**3.2
+        x=.683+.094*course+.083*math.sin(math.pi*t)
+        outer.append((x,y,z))
+        inner.append((x+.075,y,z+.123))
+    strip("Traca orgánica de ceñida",outer,inner,
+          [teak,oak,paint,rail][course],.045)
+tube("Regala de media caña",[(.951+.070*math.sin((i/28)*math.pi),(i/28-.5)*1.96,
+     .132+.044*abs(2*i/28-1)**3) for i in range(29)],.043,rail,10)
+for y in (-.67,.70):
+    arc=[(.982+.052*math.cos(i*math.tau/22),y + i*.0032,-.075+.135*math.sin(i*math.tau/22))
+         for i in range(45)]
+    tube("Ligadura de fibra sobre la borda",arc,.016,hemp,7)
+finish("hull_edge_r02")

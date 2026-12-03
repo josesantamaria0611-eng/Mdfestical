@@ -1,220 +1,398 @@
-"""Build an original clothed mariner on the pinned CC0 MakeHuman topology."""
+"""Author the Tide Cartographer from original cross-sections, cloth panels and a hand-built rig."""
 import argparse
-from collections import defaultdict
 import math
 from pathlib import Path
 import sys
-import json
 
 import bpy
 from mathutils import Quaternion, Vector
+
 sys.path.insert(0, str(Path(__file__).parent))
 from pbr import material
 
 parser = argparse.ArgumentParser()
-parser.add_argument("--source", type=Path, required=True)
 parser.add_argument("--output", type=Path, required=True)
 args = parser.parse_args(sys.argv[sys.argv.index("--") + 1:])
 bpy.ops.object.select_all(action="SELECT")
 bpy.ops.object.delete(use_global=False)
-vertices, uv = [], []
-groups = defaultdict(list)
-for line in (args.source / "base.obj").open():
-    words = line.split()
-    if not words:
-        continue
-    if words[0] == "v":
-        x, y, z = map(float, words[1:4])
-        vertices.append(Vector((x * .109, -z * .109, (y + 8.168) * .109)))
-    elif words[0] == "vt":
-        uv.append(tuple(map(float, words[1:3])))
-    elif words[0] == "g":
-        group = words[1]
-    elif words[0] == "f":
-        indices = [word.split("/") for word in words[1:]]
-        groups[group].append([(int(pair[0]) - 1, int(pair[1]) - 1) for pair in indices])
 
-rig_data = json.loads((args.source / "rig.game_engine.json").read_text())
-weights = json.loads((args.source / "weights.game_engine.json").read_text())["weights"]
-skeleton = bpy.data.objects.new("Marinero", bpy.data.armatures.new("Esqueleto humano"))
-bpy.context.collection.objects.link(skeleton)
-bpy.context.view_layer.objects.active = skeleton
-skeleton.select_set(True)
+ochre = material("Pañuelo de azafrán", (.71,.265,.078), .73, .27)
+indigo = material("Chaqueta corta de índigo", (.035,.158,.189), .72, .27)
+jade = material("Vistas verde mar", (.052,.318,.269), .74, .21)
+linen = material("Lino salino", (.38,.40,.31), .86, .33)
+leather = material("Cuero de cobre envejecido", (.232,.083,.042), .71, .32)
+boot_leather = material("Cuero barnizado de bota", (.087,.041,.029), .64, .27)
+bronze = material("Cierres de bronce pulido", (.53,.286,.078), .42)
+bronze.node_tree.nodes.get("Principled BSDF").inputs["Metallic"].default_value = .68
+trouser = material("Pantalón de lona carbón", (.086,.107,.099), .87, .28)
+skin = material("Piel cálida", (.43,.219,.137), .55)
+skin_shadow = material("Color de orejas y labios", (.29,.099,.078), .54)
+hair = material("Cabello castaño ceniza", (.070,.027,.020), .64)
+hair_edge = material("Brillos castaños", (.131,.058,.035), .62)
+eye = material("Blanco de los ojos", (.65,.62,.49), .29)
+iris = material("Iris verde avellana", (.163,.175,.069), .32)
+pupil = material("Pupilas", (.007,.009,.007), .26)
+
+rig = bpy.data.objects.new("Cartógrafa de las Mareas", bpy.data.armatures.new("Anatomía MDFESTICAL"))
+bpy.context.collection.objects.link(rig)
+bpy.context.view_layer.objects.active = rig
+rig.select_set(True)
 bpy.ops.object.mode_set(mode="EDIT")
 
 
-def joint(spec):
-    ids = spec.get("vertex_indices")
-    if ids is None:
-        ids = {index for face in groups[spec["cube_name"]] for index, _ in face}
-    return sum((vertices[index] for index in ids), Vector()) / len(ids)
+def bone(name, head, tail, parent=None, deform=True):
+    result = rig.data.edit_bones.new(name)
+    result.head = head
+    result.tail = tail
+    result.use_deform = deform
+    if parent:
+        result.parent = rig.data.edit_bones[parent]
 
 
-for name, definition in rig_data.items():
-    bone = skeleton.data.edit_bones.new(name)
-    bone.head = joint(definition["head"])
-    bone.tail = joint(definition["tail"])
-    bone.roll = definition["roll"]
-for name, definition in rig_data.items():
-    if definition["parent"]:
-        skeleton.data.edit_bones[name].parent = skeleton.data.edit_bones[definition["parent"]]
+bone("Root", (0,0,0), (0,0,.18), deform=False)
+bone("pelvis",(0,.015,.88),(0,.012,1.024),"Root")
+bone("spine_01",(0,.012,1.024),(0,.02,1.142),"pelvis")
+bone("spine_02",(0,.02,1.142),(0,.025,1.272),"spine_01")
+bone("spine_03",(0,.025,1.272),(0,.023,1.407),"spine_02")
+bone("neck_01",(0,.023,1.407),(0,.018,1.542),"spine_03")
+bone("head",(0,.018,1.542),(0,.029,1.78),"neck_01")
+finger_specs = {}
+for direction, side in ((1,"l"),(-1,"r")):
+    shoulder=(direction*.184,.012,1.405)
+    elbow=(direction*.344,.007,1.187)
+    wrist=(direction*.429,-.029,.985)
+    palm=(direction*.458,-.046,.922)
+    bone("clavicle_"+side,(direction*.027,.022,1.407),shoulder,"spine_03")
+    bone("upperarm_"+side,shoulder,elbow,"clavicle_"+side)
+    bone("lowerarm_"+side,elbow,wrist,"upperarm_"+side)
+    bone("hand_"+side,wrist,palm,"lowerarm_"+side)
+    for index, (name, length) in enumerate((("index",.076),("middle",.082),("ring",.073),("pinky",.059),("thumb",.052))):
+        root=Vector((direction*(.455+(.008*index if index<4 else -.029)),-.076 + .017*index,.919+(.036 if index==4 else .0)))
+        vector=Vector((direction*(.29 if index<4 else -.48),-.18 if index<4 else -.23,-.95)).normalized()
+        joints=[root]
+        for part in range(3):
+            start=root+vector*length*(part/3)
+            tip=root+vector*length*((part+1)/3)
+            tip.y-=.013*((part+1)/3)**2
+            parent="hand_"+side if part==0 else f"{name}_{part:02d}_{side}"
+            bone(f"{name}_{part+1:02d}_{side}",start,tip,parent)
+            joints.append(tip)
+        finger_specs[name,side]=joints
+    hip=(direction*.099,.010,.925)
+    knee=(direction*.129,-.014,.53)
+    ankle=(direction*.137,.009,.157)
+    toe=(direction*.142,-.17,.063)
+    bone("thigh_"+side,hip,knee,"pelvis")
+    bone("calf_"+side,knee,ankle,"thigh_"+side)
+    bone("foot_"+side,ankle,toe,"calf_"+side)
+    bone("ball_"+side,toe,(direction*.141,-.228,.051),"foot_"+side)
 bpy.ops.object.mode_set(mode="OBJECT")
 
 
+def model(name, points, faces, surface, weight, uv=None):
+    mesh=bpy.data.meshes.new(name)
+    mesh.from_pydata(points,[],faces)
+    mesh.update()
+    mesh.materials.append(surface)
+    texture=mesh.uv_layers.new()
+    for f in mesh.polygons:
+        f.use_smooth=True
+        for loop in f.loop_indices:
+            i=mesh.loops[loop].vertex_index
+            x,y,z=mesh.vertices[i].co
+            texture.data[loop].uv=uv[i] if uv else (x+z*.4,y+z*.8)
+    obj=bpy.data.objects.new(name,mesh)
+    bpy.context.collection.objects.link(obj)
+    obj.parent=rig
+    groups={}
+    for i, v in enumerate(mesh.vertices):
+        for key,value in weight(i,v.co).items():
+            if value <= 0:
+                continue
+            if key not in groups:
+                groups[key]=obj.vertex_groups.new(name=key)
+            groups[key].add([i],value,"REPLACE")
+    skinning=obj.modifiers.new("Esqueleto original","ARMATURE")
+    skinning.object=rig
+    return obj
 
 
-skin = material("Piel curtida", (.39,.192,.108), .48, .16)
-linen = material("Lino índigo", (.042,.235,.247), .81, .47)
-pants = material("Paño de vela oscuro", (.105,.075,.057), .88, .5)
-leather = material("Cuero encerado", (.069,.039,.024), .6, .55)
-lining = material("Bordes de cuero", (.232,.135,.047), .66, .28)
-hair = material("Cabello castaño", (.060,.040,.025), .64, .39)
-sclera = material("Marfil ocular", (.59,.55,.43), .28)
-iris = material("Iris marrón", (.085,.045,.018), .28)
-pupil = material("Pupila", (.008,.010,.009), .20)
+def constant(name):
+    return lambda i,p:{name:1.0}
 
 
-def skin_mesh(name, source_faces, materials, classify, inflate=0, override_bone=None):
-    indices = list(dict.fromkeys(index for face in source_faces for index, _ in face))
-    local = {index: order for order, index in enumerate(indices)}
-    data = bpy.data.meshes.new(name)
-    data.from_pydata([vertices[i] for i in indices], [],
-                     [[local[index] for index, _ in face] for face in source_faces])
-    data.update()
-    for surface in materials:
-        data.materials.append(surface)
-    layout = data.uv_layers.new()
-    for polygon, face in zip(data.polygons, source_faces):
-        polygon.material_index = classify(polygon.center)
-        polygon.use_smooth = True
-        for loop_index, (_, uv_index) in zip(polygon.loop_indices, face):
-            layout.data[loop_index].uv = uv[uv_index]
-    if inflate:
-        for vertex in data.vertices:
-            vertex.co = vertex.co + vertex.normal * inflate
-    node = bpy.data.objects.new(name, data)
-    bpy.context.collection.objects.link(node)
-    if override_bone:
-        node.vertex_groups.new(name=override_bone).add(list(range(len(indices))), 1, "REPLACE")
-    else:
-        influenced = set()
-        for bone, entries in weights.items():
-            group = node.vertex_groups.new(name=bone)
-            for source, value in entries:
-                if source in local and value > .001:
-                    group.add([local[source]], value, "REPLACE")
-                    influenced.add(source)
-        missing = [local[source] for source in indices if source not in influenced]
-        if missing:
-            node.vertex_groups["head"].add(missing, 1, "REPLACE")
-    modifier = node.modifiers.new("Piel articulada", "ARMATURE")
-    modifier.object = skeleton
-    node.parent = skeleton
-    return node
+def rings(name, profiles, resolution, surface, weights, cap=True, adjust=None):
+    points=[]; uv=[]
+    for row,(center,first,second,rx,ry) in enumerate(profiles):
+        for step in range(resolution):
+            a=step*math.tau/resolution
+            point=Vector(center)+Vector(first)*rx*math.cos(a)+Vector(second)*ry*math.sin(a)
+            if adjust:
+                point=adjust(point,a,row)
+            points.append(point)
+            uv.append((step/resolution,row/max(1,len(profiles)-1)))
+    faces=[]
+    if cap:
+        faces.append(tuple(reversed(range(resolution))))
+    for row in range(len(profiles)-1):
+        for step in range(resolution):
+            a=row*resolution+step
+            b=row*resolution+(step+1)%resolution
+            faces.append((a,b,b+resolution,a+resolution))
+    if cap:
+        faces.append(tuple(range(len(points)-resolution,len(points))))
+    obj=model(name,points,faces,surface,weights,uv)
+    # Use matching U=1 at the seam for baked tangent-space materials.
+    for polygon in obj.data.polygons:
+        entries=polygon.loop_indices
+        parts=[obj.data.uv_layers.active.data[loop].uv.x for loop in entries]
+        if max(parts)-min(parts)>.70 and len(parts)==4:
+            for loop in entries:
+                layer=obj.data.uv_layers.active.data[loop]
+                if layer.uv.x<.25:
+                    layer.uv.x=1.
+    return obj
 
 
-def apparel(point):
-    x, y, z = point
-    if z < .31:
-        return 3 if z < .22 or z > .285 else 4
-    if z < .87:
-        return 2
-    if z < .96 and abs(x) < .24:
-        return 3
-    if z > 1.58 or (z > 1.49 and abs(x) < .071) or abs(x) > .456:
-        return 0
-    if abs(x) > .430 or (y < -.071 and abs(x) < .013 and 1.16 < z < 1.50):
-        return 4
-    return 1
+def upright(specs):
+    return [((0,y,z),(1,0,0),(0,1,0),x,ry) for z,y,x,ry in specs]
 
 
-body_faces=[f for f in groups["body"] if max(vertices[index].z for index,_ in f) > .093]
-skin_mesh("Indumentaria de lino y anatomía visible", body_faces,
-          [skin, linen, pants, leather, lining], apparel)
-scalp = [face for face in groups["body"] if all(vertices[i].z > 1.735 or
-         (vertices[i].z > 1.626 and vertices[i].y > .026) for i, _ in face)]
-skin_mesh("Cabello corto peinado hacia atrás", scalp, [hair], lambda p: 0, .009, "head")
-for side in ("l", "r"):
-    eye = groups[f"helper-{side}-eye"]
-    front = min(vertices[index].y for face in eye for index, _ in face)
-    skin_mesh("Ojo "+side, eye, [sclera, iris, pupil],
-              lambda p: 2 if p.y < front + .0009 else 1 if p.y < front+.004 else 0,
-              override_bone="head")
+def tube(name, rows, steps, surface, weight):
+    profiles=[]
+    for i,(xyz, r1,r2) in enumerate(rows):
+        center=Vector(xyz)
+        axis=(Vector(rows[min(i+1,len(rows)-1)][0])-Vector(rows[max(i-1,0)][0])).normalized()
+        hint=Vector((0,1,0)) if abs(axis.y)<.87 else Vector((0,0,1))
+        first=axis.cross(hint).normalized()
+        second=axis.cross(first)
+        profiles.append((center,first,second,r1,r2))
+    return rings(name,profiles,steps,surface,weight)
 
 
-def accessory(name, points, faces, surface, bone="pelvis"):
-    data=bpy.data.meshes.new(name)
-    data.from_pydata(points,[],faces)
-    data.update()
-    data.materials.append(surface)
-    coords=data.uv_layers.new()
-    for polygon in data.polygons:
-        polygon.use_smooth = True
-        for index in polygon.loop_indices:
-            x,y,z=data.vertices[data.loops[index].vertex_index].co
-            coords.data[index].uv=(x+y,z)
-    node=bpy.data.objects.new(name,data)
-    bpy.context.collection.objects.link(node)
-    node.parent=skeleton
-    node.vertex_groups.new(name=bone).add(list(range(len(points))),1,"REPLACE")
-    skinning=node.modifiers.new("Unión a la cadera","ARMATURE")
-    skinning.object=skeleton
+def trunk_weight(i,p):
+    bones=("pelvis","spine_01","spine_02","spine_03")
+    blend=max(0,min(2.999,(p.z-.94)/.147))
+    stage=int(blend)
+    delta=blend-stage
+    return {bones[stage]:1-delta,bones[stage+1]:delta}
 
 
-rows=[]
-for level,scale in ((.886,.978),(.898,1.),(.942,1.),(.954,.984)):
-    for index in range(64):
-        a=index*math.tau/64
-        rows.append((.193*scale*math.cos(a),.107*scale*math.sin(a)+.006,level+.008*math.sin(a)))
-faces=[(r*64+i,r*64+(i+1)%64,(r+1)*64+(i+1)%64,(r+1)*64+i) for r in range(3) for i in range(64)]
-accessory("Cinturón de cuero ancho",rows,faces,leather)
-brass=material("Latón pulido en los cantos",(.36,.205,.057),.49)
-brass.node_tree.nodes.get("Principled BSDF").inputs["Metallic"].default_value=.73
-frame=[]
-for radius in (1,.75):
-    for i in range(28):
-        a=i*math.tau/28
-        frame.append((.043*radius*math.cos(a),-.115,.921+.028*radius*math.sin(a)))
-accessory("Hebilla oval de latón",frame,[(i,(i+1)%28,(i+1)%28+28,i+28) for i in range(28)],brass)
+def folds(p,angle,row):
+    if row in (0,1,2,4,5):
+        gain=.0065*math.cos(angle*8+row*.94)+.0042*math.cos(angle*13-row*.51)
+        p.x+=p.x*gain*6
+        p.y+=(p.y-.018)*gain*9
+    return p
 
 
-for side, bone in ((1,"foot_l"),(-1,"foot_r")):
-    points=[]
-    stations=[(.096,.033,.051),(.057,.056,.065),(-.02,.060,.070),
-         (-.118,.068,.065),(-.213,.077,.050),(-.278,.066,.042),(-.314,.045,.031),(-.328,.012,.022)]
-    for y,width,rise in stations:
-        for index in range(32):
-            a=index*math.tau/32
-            x=side*(.177-.021*min(0,y)/.31)+width*math.cos(a)
-            z=max(.016,.047+rise*math.sin(a))
-            points.append((x,y,z))
-    leather_faces=[(r*32+i,r*32+(i+1)%32,(r+1)*32+(i+1)%32,(r+1)*32+i)
-                   for r in range(len(stations)-1) for i in range(32)]
-    leather_faces += [tuple(range(32)),tuple(reversed(range(len(points)-32,len(points))))]
-    accessory("Bota con puntera reforzada "+bone,points,leather_faces,leather,bone)
+jacket=[(.844,.021,.195,.103),(.875,.022,.188,.104),(.945,.024,.153,.092),
+        (1.037,.026,.147,.097),(1.143,.025,.157,.112),(1.235,.021,.174,.119),
+        (1.333,.022,.191,.114),(1.407,.017,.204,.085),(1.438,.014,.143,.070),
+        (1.452,.017,.074,.057)]
+rings("Chaqueta entallada de navegación",upright(jacket),48,indigo,trunk_weight,True,folds)
+rings("Vuelta inferior de la chaqueta",upright([(.842,.021,.201,.108),(.865,.021,.192,.107),(.89,.022,.185,.102)]),
+      48,jade,trunk_weight)
+rings("Cinturón de doble vuelta",upright([(.907,.019,.168,.103),(.913,.019,.174,.107),(.952,.019,.167,.107),(.959,.019,.159,.102)]),48,leather,constant("pelvis"))
+rings("Cuello anatómico",upright([(1.390,.021,.071,.064),(1.447,.017,.060,.056),
+      (1.508,.015,.046,.044),(1.561,.014,.052,.045)]),32,skin,constant("neck_01"))
+rings("Cuello envuelto en lino",upright([(1.411,.014,.094,.078),(1.444,.006,.078,.071),
+      (1.471,.006,.061,.066),(1.490,.011,.057,.062)]),40,linen,constant("neck_01"),True,folds)
 
 
+def ribbon(name, spine, width, surface, weigh, wind=0):
+    points=[]; uv=[]
+    for i, (x,y,z) in enumerate(spine):
+        t=i/(len(spine)-1)
+        for j in range(9):
+            side=j/4-1
+            points.append((x+side*width*(.92-.51*t), y-.019*(1-side*side)+math.sin(side*4+t*6)*wind, z))
+            uv.append((j/8,t))
+    faces=[(k,k+1,k+10,k+9) for k in range(9*(len(spine)-1)) if k%9!=8]
+    obj=model(name,points,faces,surface,weigh,uv)
+    thickness=obj.modifiers.new("Espesor de confección","SOLIDIFY")
+    thickness.thickness=.008
+
+
+ribbon("Pañuelo de azafrán bordado",[(.045,-.123,1.465),(.077,-.112,1.396),
+    (.111,-.089,1.319),(.117,-.073,1.252),(.148,-.046,1.171)],.063,ochre,trunk_weight,.009)
+ribbon("Tapeta cosida de la chaqueta",[(.00,-.070,1.449),(.012,-.087,1.37),
+    (.007,-.104,1.25),(.031,-.09,1.12),(.039,-.074,.98)],.024,jade,trunk_weight,.003)
+for n in range(5):
+    z=1.138+n*.052
+    tube("Botón bronce", [((.035,-.111,z-.007),.008,.008),((.035,-.114,z),.011,.012),
+         ((.035,-.110,z+.009),.008,.008)],10,bronze,trunk_weight)
+
+for side, sign in (("l",1),("r",-1)):
+    def arm_weight(i,p,side=side):
+        blend=max(0,min(1,(1.245-p.z)/.122))
+        return {"upperarm_"+side:1-blend,"lowerarm_"+side:blend}
+    sleeve=[((sign*.172,.019,1.407),.084,.075),((sign*.223,.018,1.354),.080,.074),
+            ((sign*.268,.015,1.298),.068,.066),((sign*.311,.016,1.239),.059,.058),
+            ((sign*.348,.007,1.184),.054,.049),((sign*.375,-.005,1.137),.049,.048),
+            ((sign*.402,-.019,1.079),.038,.038)]
+    tube("Manga forrada "+side,sleeve,28,indigo,arm_weight)
+    tube("Puño doblado "+side,[
+        ((sign*.389,-.011,1.104),.045,.048),((sign*.399,-.017,1.087),.044,.047),
+        ((sign*.408,-.022,1.070),.042,.043)],28,jade,constant("lowerarm_"+side))
+    tube("Antebrazo "+side,[
+        ((sign*.396,-.008,1.104),.036,.035),((sign*.410,-.021,1.056),.034,.030),
+        ((sign*.429,-.029,.985),.026,.025)],28,skin,constant("lowerarm_"+side))
+    tube("Palma "+side,[
+        ((sign*.426,-.029,1.002),.024,.023),((sign*.444,-.040,.965),.032,.027),
+        ((sign*.457,-.047,.926),.036,.023),((sign*.461,-.046,.911),.031,.019)],28,skin,constant("hand_"+side))
+    for key in ("index","middle","ring","pinky","thumb"):
+        joints=finger_specs[key,side]
+        radius=.0085 if key!="thumb" else .011
+        def linked(i,p,joints=joints,key=key,side=side):
+            seg=min(3,i//16+1)
+            return {f"{key}_{seg:02d}_{side}":1}
+        tube("Dedo "+key+" "+side,[(p,radius*(1-.19*i),radius*(1-.17*i))
+             for i,p in enumerate(joints)],16,skin,linked)
+    def leg_weight(i,p,side=side):
+        factor=max(0,min(1,(.606-p.z)/.135))
+        return {"thigh_"+side:1-factor,"calf_"+side:factor}
+    pants_rows=[((sign*.092,.011,.917),.108,.100),((sign*.104,.023,.863),.098,.095),
+                ((sign*.111,.017,.768),.093,.083),((sign*.118,.009,.67),.080,.079),
+                ((sign*.13,-.014,.534),.063,.066),((sign*.133,-.001,.423),.069,.072),
+                ((sign*.137,.014,.308),.053,.058),((sign*.137,.009,.211),.047,.047)]
+    tube("Pantalón plisado "+side,pants_rows,32,trouser,leg_weight)
+    tube("Caña de bota "+side,[((sign*.135,.010,.349),.066,.071),((sign*.136,.016,.308),.060,.066),
+         ((sign*.137,.015,.213),.054,.057),((sign*.137,.003,.143),.051,.059)],32,boot_leather,
+         constant("calf_"+side))
+    tube("Borde de caña "+side,[((sign*.134,.009,.343),.070,.075),((sign*.134,.010,.329),.071,.076),
+         ((sign*.135,.013,.309),.063,.069)],32,leather,constant("calf_"+side))
+    boot=[]
+    for y,width,depth,height in [(.094,.031,.049,.068),(.048,.056,.059,.079),
+                               (-.025,.058,.057,.076),(-.107,.066,.053,.051),
+                               (-.197,.064,.037,.044),(-.234,.041,.025,.034),(-.249,.012,.013,.031)]:
+        boot.append(((sign*.139,y,height),(1,0,0),(0,0,-1),width,depth))
+    def sole(p,a,i):
+        p.z=max(.018,p.z)
+        return p
+    rings("Puntera cosida y suela "+side,boot,36,boot_leather,constant("foot_"+side),True,sole)
+
+# Face cross-sections preserve the jaw, cheekbones, eye sockets and a distinct brow.
+head_specs=[(1.515,.017,.039,.041),(1.537,-.007,.047,.053),(1.558,-.008,.065,.069),
+            (1.583,-.003,.079,.086),(1.613,.004,.089,.089),(1.639,.011,.095,.090),
+            (1.666,.015,.097,.089),(1.694,.019,.096,.089),(1.724,.023,.092,.080),
+            (1.753,.031,.080,.064),(1.778,.039,.050,.047),(1.791,.040,.019,.019),
+            (1.795,.039,.004,.004)]
+fine_head=[]
+for row in range(len(head_specs)-1):
+    left=Vector(head_specs[row]); right=Vector(head_specs[row+1])
+    for step in range(5):
+        fine_head.append(tuple(left.lerp(right,step/5)))
+fine_head.append(head_specs[-1])
+
+
+def face(p,angle,row):
+    front=max(0.,-math.sin(angle))**6
+    nose=.044*math.exp(-((p.z-1.634)/.024)**2-(p.x/.028)**2)
+    bridge=.017*math.exp(-((p.z-1.662)/.030)**2-(p.x/.019)**2)
+    orbit=.013*math.exp(-((p.z-1.667)/.018)**2-((abs(p.x)-.044)/.026)**2)
+    brow=.012*math.exp(-((p.z-1.694)/.017)**2-((abs(p.x)-.046)/.036)**2)
+    cheek=.013*math.exp(-((p.z-1.63)/.025)**2-((abs(p.x)-.063)/.025)**2)
+    mouth=.014*math.exp(-((p.z-1.59)/.019)**2-(p.x/.048)**2)
+    p.y-=front*(nose+bridge-orbit+brow+cheek+mouth)
+    return p
+
+
+rings("Cabeza esculpida MDFESTICAL",upright(fine_head),96,skin,constant("head"),True,face)
+
+
+def globe(name, cx, cy, cz, rx, ry, rz, surface):
+    rows=[]
+    for i in range(21):
+        a=math.pi*i/20
+        rows.append(((cx,cy,cz-rz*math.cos(a)),(1,0,0),(0,1,0),max(.0005,rx*math.sin(a)),max(.0005,ry*math.sin(a))))
+    return rings(name,rows,32,surface,constant("head"))
+
+
+for sign in (-1,1):
+    globe("Oreja modelada",sign*.093,.015,1.634,.021,.018,.038,skin)
+    globe("Concha de oreja",sign*.103,.003,1.636,.011,.011,.023,skin_shadow)
+    globe("Globo ocular",sign*.042,-.061,1.667,.024,.021,.014,eye)
+    globe("Iris",sign*.042,-.081,1.668,.012,.0038,.0114,iris)
+    globe("Pupila",sign*.042,-.0842,1.668,.0057,.0019,.0069,pupil)
+    for lower in (False,True):
+        points=[]
+        for i in range(17):
+            t=i/16
+            z=1.668+(-1 if lower else 1)*.012*math.sin(t*math.pi)+.003*(t-.5)
+            points.append(((sign*.042+(t-.5)*.050,-.070-.011*math.sin(math.pi*t),z),.0032,.0043))
+        tube("Párpado tallado",points,10,skin_shadow if lower else hair,constant("head"))
+    brow_path=[((sign*(.018+.048*i/14),-.080+.018*(i/14)**2,
+               1.692+.007*math.sin(math.pi*i/14)),.0045,.0034) for i in range(15)]
+    tube("Ceja curva",brow_path,10,hair,constant("head"))
+    globe("Sombra nasal", sign*.012,-.111,1.624,.007,.003,.0035,skin_shadow)
+mouth=[(((i/24-.5)*.059,-.095-.010*math.sin(math.pi*i/24),1.586+
+          .003*math.sin(math.pi*i/24)),.0035,.0026) for i in range(25)]
+tube("Línea de labios",mouth,10,skin_shadow,constant("head"))
+
+# Scalp and swept strands are original geometry with individual silhouettes.
+scalp=[]
+for row in range(27):
+    t=row/26
+    phi=math.pi*.52*(1-t)
+    for i in range(72):
+        a=i*math.tau/72
+        line=1.698+.045*max(0.,-math.sin(a))-.055*max(0.,math.sin(a))
+        x=.106*math.sin(phi)*math.cos(a)
+        y=.024+.101*math.sin(phi)*math.sin(a)
+        z=line*(1-t)+1.811*t+.009*math.cos(a*3)*math.sin(phi)
+        scalp.append((x,y,z))
+scalp_faces=[(r*72+i,r*72+(i+1)%72,(r+1)*72+(i+1)%72,(r+1)*72+i) for r in range(26) for i in range(72)]
+model("Cabellera esculpida",scalp,scalp_faces,hair,constant("head"))
+for i in range(20):
+    x0=(i-9.5)*.0097
+    tips=[]
+    for j in range(15):
+        t=j/14
+        x=x0*(1-.62*t)+.041*t-.026*math.sin(t*3.14159)
+        y=-.058+.162*t
+        z=1.752 + .072*math.sin(math.pi*t*.96)-abs(x0)*.29
+        tip=.001+.010*math.sin(math.pi*(.18+.81*t))
+        tips.append(((x,y,z),tip,tip*.68))
+    tube("Mechón barrido",tips,10,hair_edge if i%6==0 else hair,constant("head"))
+
+def consolidate_skin():
+    parts=[obj for obj in rig.children if obj.type=="MESH"]
+    bpy.ops.object.select_all(action="DESELECT")
+    for obj in parts:
+        obj.select_set(True)
+        bpy.context.view_layer.objects.active=obj
+        for modifier in list(obj.modifiers):
+            if modifier.type=="SOLIDIFY":
+                bpy.ops.object.modifier_apply(modifier=modifier.name)
+    bpy.context.view_layer.objects.active=parts[0]
+    bpy.ops.object.join()
+    bpy.context.object.name="Cartógrafa · geometría original"
+
+
+consolidate_skin()
+# Keep the original R02 clip contract while posing the authored skeleton.
 def around(bone, axis, angle):
     rest = bone.bone.matrix_local.to_quaternion()
     return rest.inverted() @ Quaternion(Vector(axis), angle) @ rest
 
 
 def animate(name, length, arm_amplitude=0, leg_amplitude=0, submerged=False, jump=False, helm=False, task=0):
-    skeleton.animation_data.action = None
+    rig.animation_data.action = None
     for sample in range(9):
         p = sample/8
         phase = math.tau*p
         frame = 1+round(p*length)
         swing = math.sin(phase)
-        for bone in skeleton.pose.bones:
+        for bone in rig.pose.bones:
             bone.rotation_mode = "QUATERNION"
             bone.rotation_quaternion = (1,0,0,0)
         for side, direction in (("l",1),("r",-1)):
-            arm = skeleton.pose.bones["upperarm_"+side]
-            elbow = skeleton.pose.bones["lowerarm_"+side]
-            thigh = skeleton.pose.bones["thigh_"+side]
-            knee = skeleton.pose.bones["calf_"+side]
-            lift = .83 if submerged else .78
+            arm = rig.pose.bones["upperarm_"+side]
+            elbow = rig.pose.bones["lowerarm_"+side]
+            thigh = rig.pose.bones["thigh_"+side]
+            knee = rig.pose.bones["calf_"+side]
+            lift = .54 if submerged else .49
             front = direction * swing * arm_amplitude
             if submerged:
                 front = .60 + direction*swing*.53
@@ -227,22 +405,22 @@ def animate(name, length, arm_amplitude=0, leg_amplitude=0, submerged=False, jum
             thigh.rotation_quaternion = around(thigh,(1,0,0), direction * swing * leg_amplitude - (.25 if jump else 0))
             knee.rotation_quaternion = around(knee,(1,0,0), max(0., direction*swing)*leg_amplitude*.85 + (.38 if jump else 0))
             for stem in ("index", "middle", "ring", "pinky"):
-                finger = skeleton.pose.bones[stem+"_02_"+side]
+                finger = rig.pose.bones[stem+"_02_"+side]
                 finger.rotation_quaternion = around(finger,(0,0,1), direction*(.30 if helm else .13))
-        spine = skeleton.pose.bones["spine_02"]
+        spine = rig.pose.bones["spine_02"]
         spine.rotation_quaternion = around(spine,(0,0,1), .045*swing)
-        for bone in skeleton.pose.bones:
+        for bone in rig.pose.bones:
             bone.keyframe_insert(data_path="rotation_quaternion", frame=frame, group=bone.name)
-    action = skeleton.animation_data.action
+    action = rig.animation_data.action
     action.name = name
-    track = skeleton.animation_data.nla_tracks.new()
+    track = rig.animation_data.nla_tracks.new()
     track.name = name
     track.strips.new(name, 1, action)
     track.mute = True
-    skeleton.animation_data.action = None
+    rig.animation_data.action = None
 
 
-skeleton.animation_data_create()
+rig.animation_data_create()
 bpy.context.scene.render.fps = 30
 for name, length, arm, leg in (("idle",72,.025,0),("walk",32,.37,.58),("run",23,.65,.89)):
     animate(name,length,arm,leg)
@@ -253,7 +431,7 @@ animate("helm",58,helm=True)
 animate("interact",32,task=.95)
 animate("climb",36,.99,.61)
 animate("combat",28,task=1.34)
-for track in skeleton.animation_data.nla_tracks:
+for track in rig.animation_data.nla_tracks:
     track.mute = False
 bpy.context.scene.frame_set(1)
 args.output.parent.mkdir(parents=True, exist_ok=True)

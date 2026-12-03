@@ -1,14 +1,14 @@
 extends Node3D
 
-const PLANK := preload("res://assets/models/plank.glb")
+const PLANK := preload("res://assets/models/naval/deck_live_r02.glb")
+const HULL_EDGE := preload("res://assets/models/naval/hull_edge_r02.glb")
 const RIG := preload("res://assets/models/naval/rig_live_r02.glb")
-const WOOD := preload("res://sailing/wood.gdshader")
 const KEEL := Vector2i.ZERO
 const STEP := 2.0
 const BOUND := 4
 const NEIGHBORS := [Vector2i.LEFT, Vector2i.RIGHT, Vector2i.UP, Vector2i.DOWN]
 var modules: Dictionary = {}
-var wood_finishes: Dictionary = {}
+var hull_trim: Dictionary = {}
 var deck := AnimatableBody3D.new()
 var pilot := 0
 var speed := 0.0
@@ -48,17 +48,6 @@ func install(cell: Vector2i) -> void:
 	var model := PLANK.instantiate() as Node3D
 	deck.add_child(model)
 	model.position = local_cell(cell)
-	for beam: MeshInstance3D in model.find_children("*", "MeshInstance3D", true, false):
-		var original := beam.mesh.surface_get_material(0) as StandardMaterial3D
-		if original == null:
-			continue
-		var tint := original.albedo_color
-		if not wood_finishes.has(tint):
-			var finish := ShaderMaterial.new()
-			finish.shader = WOOD
-			finish.set_shader_parameter("base_tint", tint)
-			wood_finishes[tint] = finish
-		beam.material_override = wood_finishes[tint]
 	var collision := CollisionShape3D.new()
 	var shape := BoxShape3D.new()
 	shape.size = Vector3(2, .25, 2)
@@ -66,6 +55,31 @@ func install(cell: Vector2i) -> void:
 	deck.add_child(collision)
 	collision.position = model.position
 	modules[cell] = [model, collision]
+	update_trim(cell)
+	for direction: Vector2i in NEIGHBORS:
+		update_trim(cell + direction)
+
+func update_trim(cell: Vector2i) -> void:
+	if not hull_trim.has(cell) and not modules.has(cell):
+		return
+	if not hull_trim.has(cell):
+		hull_trim[cell] = {}
+	var edges: Dictionary = hull_trim[cell]
+	for direction: Vector2i in NEIGHBORS:
+		var exposed := modules.has(cell) and not modules.has(cell + direction)
+		if exposed and not edges.has(direction):
+			var side := HULL_EDGE.instantiate() as Node3D
+			deck.add_child(side)
+			side.position = local_cell(cell)
+			side.rotation.y = atan2(-direction.y, direction.x)
+			edges[direction] = side
+		elif not exposed and edges.has(direction):
+			var side: Node3D = edges[direction]
+			deck.remove_child(side)
+			side.queue_free()
+			edges.erase(direction)
+	if edges.is_empty() and not modules.has(cell):
+		hull_trim.erase(cell)
 
 func remove(cell: Vector2i) -> bool:
 	if cell == KEEL or not modules.has(cell):
@@ -85,6 +99,9 @@ func remove(cell: Vector2i) -> bool:
 		deck.remove_child(node)
 		node.queue_free()
 	modules.erase(cell)
+	update_trim(cell)
+	for direction: Vector2i in NEIGHBORS:
+		update_trim(cell + direction)
 	return true
 
 func plan() -> Array:
@@ -101,6 +118,8 @@ func apply_plan(cells: Array) -> void:
 			deck.remove_child(node)
 			node.queue_free()
 	modules.clear()
+	for cell: Vector2i in hull_trim.keys():
+		update_trim(cell)
 	for coordinates: Array in cells:
 		install(Vector2i(int(coordinates[0]), int(coordinates[1])))
 

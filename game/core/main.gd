@@ -231,7 +231,7 @@ func start_world(world_seed: int, state: Dictionary) -> void:
 	stage.add_child(scenery)
 	sun = DirectionalLight3D.new()
 	sun.rotation_degrees = Vector3(-48, -34, 0)
-	sun.light_color = Color("#ffe5b4")
+	sun.light_color = Color("#ffd8a6")
 	sun.light_energy = 1.18
 	stage.add_child(sun)
 	island = World.new()
@@ -525,25 +525,32 @@ func execute(id: int, command: String, cell: Vector2i) -> void:
 func _process(delta: float) -> void:
 	if not is_instance_valid(stage) or dedicated or not avatars.has(multiplayer.get_unique_id()):
 		return
-	var day_phase := fmod(clock / 420.0 + .29, 1.0)
+	var day_phase := fmod(clock / 420.0 + .377, 1.0)
 	var daylight := smoothstep(-.14, .25, sin(day_phase * TAU))
 	sun.rotation_degrees.x = -sin(day_phase * TAU) * 65.0
-	sun.rotation_degrees.y = day_phase * 360.0 - 130.0
-	sun.light_energy = lerpf(.14, .89, daylight)
-	sun.light_color = Color("#738db4").lerp(Color("#ffe5b4"), daylight)
+	sun.rotation_degrees.y = day_phase * 360.0 - 195.0
+	sun.light_energy = lerpf(.14, 1.45, daylight)
+	sun.light_color = Color("#738db4").lerp(Color("#ffd8a6"), daylight)
 	sky_material.set_shader_parameter("daylight", daylight)
 	sky_material.set_shader_parameter("wave_time", clock)
 	ocean.water_material.set_shader_parameter("daylight", daylight)
 	island.light_seabed(clock, daylight)
-	environment.ambient_light_energy = lerpf(.21, .53, daylight)
+	environment.ambient_light_energy = lerpf(.19, .42, daylight)
 	var id := multiplayer.get_unique_id()
 	var player: Explorer = avatars[id]
 	for peer_id: int in avatars:
 		var avatar: Explorer = avatars[peer_id]
 		avatar.model.present(delta, avatar.position, ocean.height_at(avatar.position), raft.pilot == peer_id, avatar.rise)
+	var piloting := raft.pilot == id
+	var bow := -raft.deck.global_basis.z
 	var focus := player.position + Vector3.UP * (1.05 if player.position.y < -.85 else 1.30)
+	if piloting:
+		focus += bow*.85
+		focus.y += .47
+	camera.fov = lerpf(camera.fov, 72.0 if piloting else (62.0 if player.position.y < -.85 else 66.0),
+		minf(delta * 3.0, 1.0))
 	var reverse := Vector3(0, -sin(pitch), cos(pitch)).rotated(Vector3.UP, yaw)
-	var desired := focus + reverse * (4.6 if player.position.y > -.6 else 2.8)
+	var desired := focus + reverse * (6.2 if piloting else (4.6 if player.position.y > -.6 else 2.8))
 	var ray := PhysicsRayQueryParameters3D.create(focus, desired)
 	ray.exclude = [player.get_rid()]
 	var obstacle := stage.get_world_3d().direct_space_state.intersect_ray(ray)

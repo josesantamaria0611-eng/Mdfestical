@@ -40,7 +40,6 @@ jobs:
       - name: Regenerate and validate assets
         run: |
           PYTHONPATH=/usr/lib/python3/dist-packages /usr/bin/blender --python-use-system-env -b -t 2 --python-exit-code 1 --python asset_factory/blender_scripts/generate.py -- --output game/assets/models
-          tools/install-art-sources.sh
           PYTHONPATH=/usr/lib/python3/dist-packages tools/build-r02-art.sh
       - name: Validate scenes and run gameplay and ENet tests
         run: tools/test.sh

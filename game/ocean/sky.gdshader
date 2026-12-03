@@ -31,7 +31,8 @@ void sky() {
 	air = mix(air, cloud_color * mix(.72, 1.0, mass), cloud * .93);
 	if (LIGHT0_ENABLED) {
 		float facing = max(dot(EYEDIR, LIGHT0_DIRECTION), 0.0);
-		air += vec3(1.0,.68,.38) * pow(facing, 23.0) * .27 * daylight;
+		air += vec3(1.0,.68,.38) * pow(facing, 27.0) * .32 * daylight;
+		air += vec3(1.0,.82,.60) * smoothstep(.9985,.9994,facing) * 2.8 * daylight;
 	}
 	COLOR = air;
 }

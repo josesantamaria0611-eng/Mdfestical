@@ -1,5 +1,9 @@
 extends Node3D
 
+const STACK := preload("res://assets/models/amber_stacks_r02.glb")
+const SALTWIND := preload("res://assets/models/saltwind_tree_r02.glb")
+const SCRUB := preload("res://assets/models/jade_scrub_r02.glb")
+const EMBER := preload("res://assets/models/ember_ledge_r02.glb")
 const PALM := preload("res://assets/models/palm.glb")
 const CORAL := preload("res://assets/models/coral.glb")
 const FAN := preload("res://assets/models/sea_fan.glb")
@@ -72,7 +76,8 @@ func setup(world_seed: int) -> void:
 			var scale := rng.randf_range(.68, 1.33)
 			var angle := rng.randf() * TAU
 			palms.append(Transform3D(Basis(Vector3.UP, angle).scaled(Vector3.ONE * scale), point))
-	plant_palms(palms)
+	plant_instances(PALM, palms)
+	dress_amber_shore(rng)
 	for focus: Vector2 in [Vector2(17.4,-4),Vector2(20.1,-6.2),Vector2(16.6,-10.4),
 			Vector2(9.2,-3.15),Vector2(1.05,-4.05),Vector2(-7,-14),Vector2(-14,-6),Vector2(-12,3)]:
 		decorate(BLOOM, Vector3(focus.x,height(focus.x,focus.y)-.09,focus.y),
@@ -103,10 +108,41 @@ func setup(world_seed: int) -> void:
 	add_resource("wood_ruins", Vector3(1, height(1, -4) + .55, -4), "wood", Color("#b87841"))
 	add_resource("reef", Vector3(37, -7.9, 9), "pearl", Color("#65f5ed"))
 
-func plant_palms(placements: Array[Transform3D]) -> void:
+func dress_amber_shore(rng: RandomNumberGenerator) -> void:
+	for entry: Vector4 in [Vector4(26,-.38,-22,1.37), Vector4(35,-.91,-24.6,1.24),
+			Vector4(41,-1.2,-32,1.75),Vector4(17,-.98,-30,1.59),Vector4(-8,.72,-23,1.23),
+			Vector4(-23,.48,-20,1.41), Vector4(-30,-.7,-9,1.47)]:
+		var stack := decorate(STACK, Vector3(entry.x,entry.y,entry.z),entry.w,rng.randf()*TAU)
+		for ledge: MeshInstance3D in stack.find_children("*", "MeshInstance3D", true, false):
+			ledge.create_trimesh_collision()
+	for focus: Vector2 in [Vector2(17,-8),Vector2(13,-15),Vector2(-7,-15),Vector2(-10,-3),
+			Vector2(9,5.8),Vector2(-17,0),Vector2(15.5,13.1),Vector2(-1.1,8.2)]:
+		decorate(SALTWIND,Vector3(focus.x,height(focus.x,focus.y)-.29,focus.y),
+			rng.randf_range(.91,1.36),rng.randf()*TAU)
+	var brushes: Array[Transform3D] = []
+	for cluster: Vector2 in [Vector2(20,-10),Vector2(15.4,-5.4), Vector2(13.0,4.6),
+			Vector2(1,-4.3),Vector2(-7,-6.4),Vector2(10,11.0),Vector2(16,8.5)]:
+		for index in (6 + decorative_density * 4):
+			var heading := index * 2.39996 + rng.randf()*.75
+			var offset := Vector2(cos(heading),sin(heading))*rng.randf_range(.35,3.5)
+			var site := cluster+offset
+			var elevation := height(site.x,site.y)
+			if elevation < .22:
+				continue
+			var scale := rng.randf_range(.65,1.49)
+			brushes.append(Transform3D(Basis(Vector3.UP,rng.randf()*TAU).scaled(Vector3.ONE*scale),
+				Vector3(site.x,elevation-.08,site.y)))
+	plant_instances(SCRUB,brushes)
+	for cluster: Vector3 in [Vector3(24,1.7,-20),Vector3(25.1,3.8,-20.6),
+			Vector3(27.1,5.3,-22.4),Vector3(27.1,1.15,-18.1),Vector3(34.7,4.69,-23.4),
+			Vector3(36.1,1.63,-20.8),Vector3(37.5,3.2,-24.8),Vector3(18.1,2.4,-28.8),
+			Vector3(36,-8.93,12),Vector3(44,-8.64,10),Vector3(49,-8.9,7.4)]:
+		decorate(EMBER,cluster,rng.randf_range(.96,1.83),rng.randf()*TAU)
+
+func plant_instances(specimen: PackedScene, placements: Array[Transform3D]) -> void:
 	if placements.is_empty():
 		return
-	var source := PALM.instantiate() as Node3D
+	var source := specimen.instantiate() as Node3D
 	add_child(source)
 	var localize := source.global_transform.affine_inverse()
 	for part: MeshInstance3D in source.find_children("*", "MeshInstance3D", true, false):
