@@ -13,16 +13,16 @@ export XDG_CACHE_HOME="$test_dir/cache" XDG_CONFIG_HOME="$test_dir/config" XDG_D
 mkdir -p "$XDG_CACHE_HOME" "$XDG_CONFIG_HOME" "$XDG_DATA_HOME"
 python3 asset_factory/validators/glb.py game/assets/models/*.glb
 "$godot_bin" --headless --path game --editor --import --quit > "$test_dir/import.log" 2>&1
-if rg 'ERROR|SCRIPT ERROR' "$test_dir/import.log"; then exit 1; fi
+if grep -E 'ERROR|SCRIPT ERROR' "$test_dir/import.log"; then exit 1; fi
 timeout 25 "$godot_bin" --headless --path game --script res://tests/smoke.gd
 export XDG_DATA_HOME="$test_dir/host"
 mkdir -p "$XDG_DATA_HOME"
 "$godot_bin" --headless --path game -- --dedicated --port=24631 > "$test_dir/host.log" 2>&1 &
 host_pid=$!
 for attempt in {1..80}; do
-  if rg -q 'host UDP 24631' "$test_dir/host.log"; then break; fi
+  if grep -q 'host UDP 24631' "$test_dir/host.log"; then break; fi
   if ! kill -0 "$host_pid" 2>/dev/null || [[ "$attempt" == 80 ]]; then cat "$test_dir/host.log"; exit 1; fi
   sleep .15
 done
 timeout 20 "$godot_bin" --headless --path game --script res://tests/network_probe.gd
-if rg 'ERROR|SCRIPT ERROR' "$test_dir/host.log"; then exit 1; fi
+if grep -E 'ERROR|SCRIPT ERROR' "$test_dir/host.log"; then exit 1; fi
