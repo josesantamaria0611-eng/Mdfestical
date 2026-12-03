@@ -10,4 +10,4 @@ python3 asset_factory/validators/glb.py game/assets/models/*.glb
 
 El eje vertical de Blender es Z y el de Godot es Y. Una unidad representa un metro. Para piezas estructurales y avatares conserva el pivote de integración y registra dimensiones, materiales y fuentes. El renderizador produce cinco vistas PNG por nombre. Las vistas quedan fuera de Git y pueden adjuntarse a cada PR.
 
-Los materiales actuales usan valores PBR estáticos. El juego asigna colisiones a terreno, avatar, cubierta y templo. El generador aún requiere LOD explícitos, colisiones GLB, texturas procedurales horneadas, mapas normales y animación esquelética.
+Los GLB emplean materiales PBR estáticos. Godot añade vetas de madera, sedimentos y cáusticas mediante shaders. El juego asigna colisiones a terreno, avatar, cubierta y templo. El generador aún requiere LOD explícitos, colisiones GLB, texturas procedurales horneadas, mapas normales y animación esquelética.

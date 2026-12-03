@@ -2,14 +2,24 @@ extends Node3D
 
 const PALM := preload("res://assets/models/palm.glb")
 const CORAL := preload("res://assets/models/coral.glb")
-const DUNE := Color("#cab681")
-const GRASS := Color("#557e4a")
+const FAN := preload("res://assets/models/sea_fan.glb")
+const KELP := preload("res://assets/models/kelp.glb")
+const BOULDER := preload("res://assets/models/shoreline_rock.glb")
+const ARCH := preload("res://assets/models/stone_arch.glb")
+const COAST_ARCH := preload("res://assets/models/limestone_bridge.glb")
+const FISH := preload("res://assets/models/reef_fish.glb")
+const DUNE := Color("#bca77e")
+const GRASS := Color("#476944")
 const ROCK := Color("#496563")
 const TEMPLE := Color("#768f83")
 const TERRAIN := preload("res://world/terrain.gdshader")
+const MASONRY := preload("res://world/masonry.gdshader")
 
 var seed_value: int
 var noise := FastNoiseLite.new()
+var ground_material := ShaderMaterial.new()
+var masonry_finishes: Dictionary = {}
+var school: Array[Node3D] = []
 var pickups: Dictionary = {}
 var gates: Dictionary = {}
 var opened: Array = []
@@ -36,15 +46,56 @@ func setup(world_seed: int) -> void:
 		point.y = height(point.x, point.z)
 		if point.y > .5 and Vector2(point.x - 5, point.z + 10).length() > 10.0:
 			decorate(PALM, point, rng.randf_range(.68, 1.33), rng.randf() * TAU)
-	for index in 28:
-		var point := Vector3(rng.randf_range(31, 53), 0, rng.randf_range(-9, 13))
-		point.y = height(point.x, point.z)
-		decorate(CORAL, point, rng.randf_range(.45, 1.1), rng.randf() * TAU)
+	for index in 13:
+		var angle := index * TAU / 13.0 + rng.randf_range(-.12, .12)
+		var radius := rng.randf_range(14.2, 24.0)
+		var point := Vector3(cos(angle)*radius, 0, sin(angle)*radius / .82)
+		if Vector2(point.x - 5, point.z + 10).length() > 9.0 and not (point.x > 13 and absf(point.z) < 7):
+			point.y = height(point.x, point.z) - .32
+			decorate(BOULDER, point, rng.randf_range(.65, 1.8), rng.randf() * TAU)
+	var landmark := decorate(COAST_ARCH, Vector3(20.5, height(20.5, -11) - .42, -11), 2.12, -.49)
+	if landmark is MeshInstance3D:
+		landmark.create_trimesh_collision()
+	for part: MeshInstance3D in landmark.find_children("*", "MeshInstance3D", true, false):
+		part.create_trimesh_collision()
+	reef_garden(rng)
+	for index in 14:
+		var fish := decorate(FISH, Vector3.ZERO, rng.randf_range(.32, .72), 0)
+		school.append(fish)
 	temple("land", Vector3(5, 3.15, -10))
 	temple("sea", Vector3(42, -8.75, 2))
 	add_resource("wood_beach", Vector3(20, height(20, 1) + .55, 1), "wood", Color("#b87841"))
 	add_resource("wood_ruins", Vector3(1, height(1, -4) + .55, -4), "wood", Color("#b87841"))
 	add_resource("reef", Vector3(37, -7.9, 9), "pearl", Color("#65f5ed"))
+
+func reef_garden(rng: RandomNumberGenerator) -> void:
+	# Leave the raised temple floor and its southern approach open.
+	for focus: Vector2 in [Vector2(35, 11), Vector2(49, 9), Vector2(35, -4),
+			Vector2(52, -5), Vector2(39, 14), Vector2(33, 4), Vector2(47, 16)]:
+		var base := Vector3(focus.x, height(focus.x, focus.y) - .17, focus.y)
+		decorate(BOULDER, base, rng.randf_range(.85, 1.65), rng.randf() * TAU)
+		for index in 7:
+			var angle := index * 2.39996 + rng.randf() * .42
+			var spread := rng.randf_range(1.1, 3.2)
+			var point := base + Vector3(cos(angle) * spread, 0, sin(angle) * spread)
+			point.y = height(point.x, point.z)
+			var model: PackedScene = [KELP, FAN, CORAL][index % 3]
+			decorate(model, point, rng.randf_range(.47, 1.34), rng.randf() * TAU)
+	for point: Vector3 in [Vector3(36.1, -8.83, 8.5), Vector3(38.4, -8.87, 9.4),
+			Vector3(37.5, -8.89, 10.4)]:
+		decorate(FAN, point, rng.randf_range(.72, 1.14), rng.randf() * TAU)
+
+func light_seabed(time: float, daylight: float) -> void:
+	ground_material.set_shader_parameter("wave_time", time)
+	ground_material.set_shader_parameter("daylight", daylight)
+	for index in school.size():
+		var fish := school[index]
+		var angle := time * (.36 + (index % 3) * .022) + index * .29
+		var radial := 4.7 + float(index % 5) * .49
+		fish.position = Vector3(40 + radial*cos(angle), -4.7 + sin(angle*2.0 + index) * 1.15,
+			9.5 + radial*sin(angle))
+		fish.rotation.y = -angle + .14 * sin(time * 5.3 + index)
+
 
 func terrain() -> void:
 	var surface := SurfaceTool.new()
@@ -65,18 +116,18 @@ func terrain() -> void:
 	surface.generate_normals()
 	var ground := MeshInstance3D.new()
 	ground.mesh = surface.commit()
-	var material := ShaderMaterial.new()
-	material.shader = TERRAIN
-	ground.material_override = material
+	ground_material.shader = TERRAIN
+	ground.material_override = ground_material
 	add_child(ground)
 	ground.create_trimesh_collision()
 
-func decorate(scene: PackedScene, point: Vector3, size: float, yaw: float) -> void:
+func decorate(scene: PackedScene, point: Vector3, size: float, yaw: float) -> Node3D:
 	var model := scene.instantiate() as Node3D
 	add_child(model)
 	model.position = point
 	model.rotation.y = yaw
 	model.scale = Vector3.ONE * size
+	return model
 
 func masonry(point: Vector3, size: Vector3, color: Color) -> StaticBody3D:
 	var body := StaticBody3D.new()
@@ -86,9 +137,12 @@ func masonry(point: Vector3, size: Vector3, color: Color) -> StaticBody3D:
 	block.size = size
 	var model := MeshInstance3D.new()
 	model.mesh = block
-	var material := StandardMaterial3D.new()
-	material.albedo_color = color
-	model.material_override = material
+	if not masonry_finishes.has(color):
+		var finish := ShaderMaterial.new()
+		finish.shader = MASONRY
+		finish.set_shader_parameter("base_tint", color)
+		masonry_finishes[color] = finish
+	model.material_override = masonry_finishes[color]
 	body.add_child(model)
 	var collision := CollisionShape3D.new()
 	var shape := BoxShape3D.new()
@@ -108,6 +162,11 @@ func temple(id: String, origin: Vector3) -> void:
 	masonry(origin + Vector3(0, 1.35, -5), Vector3(9, 2.7, .55), TEMPLE)
 	masonry(origin + Vector3(0, 2.95, -2.5), Vector3(9, .55, 5.5), ROCK)
 	masonry(origin + Vector3(0, 2.95, 5), Vector3(9, .55, 1.25), ROCK)
+	decorate(ARCH, origin + Vector3(0, 0, 5.32), 1.0, 0.0)
+	decorate(ARCH, origin + Vector3(0, 0, .55), 1.0, 0.0)
+	if id == "sea":
+		decorate(FAN, origin + Vector3(-3.78, 2.65, -3.48), .81, 1.4)
+		decorate(KELP, origin + Vector3(3.63, 2.64, -4.2), .67, 2.7)
 	gates[id] = masonry(origin + Vector3(0, 1.35, .25), Vector3(3.2, 2.7, .48), Color("#32665f"))
 	if id == "sea":
 		for step in 3:

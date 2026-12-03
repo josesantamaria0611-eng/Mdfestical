@@ -1,11 +1,14 @@
 extends Node3D
 
 const PLANK := preload("res://assets/models/plank.glb")
+const RIG := preload("res://assets/models/voyager_rig.glb")
+const WOOD := preload("res://sailing/wood.gdshader")
 const KEEL := Vector2i.ZERO
 const STEP := 2.0
 const BOUND := 4
 const NEIGHBORS := [Vector2i.LEFT, Vector2i.RIGHT, Vector2i.UP, Vector2i.DOWN]
 var modules: Dictionary = {}
+var wood_finishes: Dictionary = {}
 var deck := AnimatableBody3D.new()
 var pilot := 0
 var speed := 0.0
@@ -16,6 +19,7 @@ var ghost := MeshInstance3D.new()
 func _ready() -> void:
 	add_child(deck)
 	deck.sync_to_physics = false
+	deck.add_child(RIG.instantiate())
 	install(KEEL)
 	install(Vector2i(0, 1))
 	var marker := BoxMesh.new()
@@ -44,6 +48,17 @@ func install(cell: Vector2i) -> void:
 	var model := PLANK.instantiate() as Node3D
 	deck.add_child(model)
 	model.position = local_cell(cell)
+	for beam: MeshInstance3D in model.find_children("*", "MeshInstance3D", true, false):
+		var original := beam.mesh.surface_get_material(0) as StandardMaterial3D
+		if original == null:
+			continue
+		var tint := original.albedo_color
+		if not wood_finishes.has(tint):
+			var finish := ShaderMaterial.new()
+			finish.shader = WOOD
+			finish.set_shader_parameter("base_tint", tint)
+			wood_finishes[tint] = finish
+		beam.material_override = wood_finishes[tint]
 	var collision := CollisionShape3D.new()
 	var shape := BoxShape3D.new()
 	shape.size = Vector3(2, .25, 2)

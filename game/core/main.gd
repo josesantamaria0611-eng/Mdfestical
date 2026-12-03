@@ -7,6 +7,7 @@ const Explorer := preload("res://player/explorer.gd")
 const Slot := preload("res://save_system/slot.gd")
 const Network := preload("res://multiplayer/session.gd")
 const Controls := preload("res://interface/controls.gd")
+const SKY_SHADER := preload("res://ocean/sky.gdshader")
 
 var session := Network.new()
 var menu: CanvasLayer
@@ -21,7 +22,7 @@ var raft: Raft
 var camera: Camera3D
 var environment: Environment
 var sun: DirectionalLight3D
-var sky_material: ProceduralSkyMaterial
+var sky_material: ShaderMaterial
 var graphics_profile := 1
 var input_received: Dictionary = {}
 var controls: Controls
@@ -192,11 +193,10 @@ func start_world(world_seed: int, state: Dictionary) -> void:
 	var scenery := WorldEnvironment.new()
 	environment = Environment.new()
 	var sky := Sky.new()
-	sky_material = ProceduralSkyMaterial.new()
-	sky_material.sky_top_color = Color("#2b759d")
-	sky_material.sky_horizon_color = Color("#abd6c7")
-	sky_material.ground_horizon_color = Color("#75adaf")
-	sky_material.ground_bottom_color = Color("#456d80")
+	sky_material = ShaderMaterial.new()
+	sky_material.shader = SKY_SHADER
+	sky.process_mode = Sky.PROCESS_MODE_INCREMENTAL
+	sky.radiance_size = Sky.RADIANCE_SIZE_64
 	sky.sky_material = sky_material
 	environment.sky = sky
 	environment.background_mode = Environment.BG_SKY
@@ -508,8 +508,10 @@ func _process(delta: float) -> void:
 	sun.rotation_degrees.y = day_phase * 360.0 - 130.0
 	sun.light_energy = lerpf(.14, .89, daylight)
 	sun.light_color = Color("#738db4").lerp(Color("#fff0ce"), daylight)
-	sky_material.sky_top_color = Color("#0a192d").lerp(Color("#2b759d"), daylight)
-	sky_material.sky_horizon_color = Color("#31435a").lerp(Color("#abd6c7"), daylight)
+	sky_material.set_shader_parameter("daylight", daylight)
+	sky_material.set_shader_parameter("wave_time", clock)
+	ocean.water_material.set_shader_parameter("daylight", daylight)
+	island.light_seabed(clock, daylight)
 	environment.ambient_light_energy = lerpf(.21, .53, daylight)
 	var id := multiplayer.get_unique_id()
 	var player: Explorer = avatars[id]
@@ -526,8 +528,9 @@ func _process(delta: float) -> void:
 	if camera.position.distance_squared_to(focus) > .001:
 		camera.look_at(focus)
 	var underwater := camera.position.y < ocean.height_at(camera.position)
-	environment.fog_density = .084 if underwater else .003
-	environment.fog_light_color = Color("#1d6572") if underwater else Color("#9fc4c6")
+	environment.fog_density = .061 if underwater else .0021
+	environment.fog_sky_affect = 1.0 if underwater else .10
+	environment.fog_light_color = Color("#12547c") if underwater else Color("#9fc4c6")
 	var cell := target_cell(player)
 	raft.ghost.visible = editor and player.position.distance_to(raft.deck.position) < 10.0
 	raft.ghost.position = raft.local_cell(cell) + Vector3.UP * .18
