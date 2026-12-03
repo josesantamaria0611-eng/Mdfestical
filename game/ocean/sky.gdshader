@@ -3,14 +3,21 @@ shader_type sky;
 uniform float daylight : hint_range(0.0, 1.0) = 1.0;
 uniform float wave_time = 0.0;
 
+float corner(vec2 p) {
+	vec3 q = fract(vec3(p.xyx) * .1031);
+	q += dot(q, q.yzx + 33.33);
+	return fract((q.x + q.y) * q.z);
+}
+
 float field(vec2 uv) {
 	vec2 base = floor(uv);
-	vec2 mix_uv = fract(uv);
-	mix_uv = mix_uv * mix_uv * (3.0 - 2.0 * mix_uv);
-	vec4 hash = fract(sin(vec4(dot(base, vec2(127.1, 311.7))) +
-		vec4(0.0, 127.1, 311.7, 438.8)) * 43758.5453);
-	return mix(mix(hash.x, hash.y, mix_uv.x), mix(hash.z, hash.w, mix_uv.x), mix_uv.y);
+	vec2 t = fract(uv);
+	t = t * t * (3.0 - 2.0 * t);
+	float south = mix(corner(base), corner(base + vec2(1.0, 0.0)), t.x);
+	float north = mix(corner(base + vec2(0.0, 1.0)), corner(base + vec2(1.0)), t.x);
+	return mix(south, north, t.y);
 }
+
 
 void sky() {
 	float elevation = max(EYEDIR.y, 0.0);
@@ -19,7 +26,7 @@ void sky() {
 	vec3 air = mix(horizon, zenith, smoothstep(0.0, .85, elevation));
 	vec2 plane = EYEDIR.xz / (elevation + .28) * 2.25 + vec2(wave_time * .006, 2.3);
 	float mass = field(plane) * .61 + .27 * field(plane * 2.17) + .12 * field(plane * 5.3);
-	float cloud = smoothstep(.55, .77, mass) * smoothstep(.017, .20, elevation);
+	float cloud = smoothstep(.50, .72, mass) * smoothstep(.017, .20, elevation);
 	vec3 cloud_color = mix(vec3(.12, .16, .25), vec3(.94, .90, .79), daylight);
 	air = mix(air, cloud_color * mix(.72, 1.0, mass), cloud * .93);
 	if (LIGHT0_ENABLED) {
