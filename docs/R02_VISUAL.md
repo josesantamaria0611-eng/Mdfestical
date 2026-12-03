@@ -1,0 +1,48 @@
+# R02 · Reconstrucción visual
+
+R01 se preserva en la etiqueta `r01-stable` (7665e04). El trabajo se integra en `feature/r02-visual`, sobre el commit probado de `codex/core`. La física, el editor, el inventario, ENet y el formato de guardado de R01 conservan sus puntos de entrada. El nombre interno de Godot conserva la ruta de datos de R01. Las parejas cliente/host deben usar la misma compilación.
+
+## Auditoría del motor
+
+R01 usaba Compatibility, sombras direccionales de corta distancia, cielo procedural, espuma aproximada y tres perfiles. El avatar se renderizaba con un GLB estático y las ruinas dependían de cajas con colisión. El visor era 1280 × 720 como tamaño base. La cámara sigue siendo de tercera persona con prueba de oclusión.
+
+R02 solicita Forward+ en escritorio y Mobile en Android, con Compatibility disponible en escritorio mediante `--rendering-method gl_compatibility`. Hay cuatro perfiles con distinta resolución geométrica del agua, alcance de cámara y sombras, y densidad decorativa. Alto y Ultra habilitan efectos compatibles con Forward+. Ultra puede usar niebla volumétrica. El menú conserva la exposición elegida. El shader comparte los parámetros espectrales de ola con el cálculo de flotabilidad. Forward+ tiene refracción a partir de color y profundidad de escena. Compatibility usa una aproximación de reflejo del cielo y absorción sin lectores de pantalla.
+
+Este entorno dispone de OpenGL por software y se preparó Mesa lavapipe en un directorio temporal para probar Vulkan. No ofrece GPU física ni un teléfono Android. Las capturas por software verifican funcionamiento visual, no representan una cifra de rendimiento en hardware real.
+
+## Referencia y decisiones
+
+Las referencias iniciales priorizan cascos curvos, aparejos y materiales diferenciados. La referencia posterior de *Voyagers of Nera* orienta la luz diurna, el agua turquesa, el contraste entre vegetación y piedra, flores de marea coral y ámbar, e identidad fantástica de las ruinas. MDFESTICAL usa sus propios diseños, relieves y modelos. El archivo [de arte](../asset_factory/sources/MPFB-CC0.md) documenta la licencia CC0 de la malla anatómica empleada.
+
+| Área | R02 disponible | Diferencia visible o pendiente |
+| --- | --- | --- |
+| Personaje | Base anatómica MakeHuman, manos con dedos, cara, cabello, botas, cinturón, 53 articulaciones y diez clips de revisión | El vestuario requiere patronaje y simulación de telas. Escalada y combate tienen clips de arte y no tienen integración jugable |
+| Barcos | Balsa mejorada en partida, y balsa, velero, fragata y galeón en la galería. Jarcia, marcos, velas, cascos interpolados, quilla, cubierta, escalones y colisiones de piso de referencia | Los tres cascos grandes son referencias. Falta integrarlos como catálogos de construcción y validar una ruta peatonal completa por cada cubierta |
+| Océano | Cinco ondas direccionales, gradientes dinámicos, espuma, estela, absorción y refracción en la ruta compatible | Falta validar reflejos avanzados, rendimiento y olas en hardware real |
+| Isla | Relieve acentuado, caliza texturada, arena húmeda y vegetación condicionada por pendiente y humedad | Sigue siendo una isla acotada. Faltan cuevas y cascadas transitables, y una pasada adicional de vegetación |
+| Arrecife | Esponjas tubulares, algas animadas, coral de abanico, partículas, fauna articulada, caústicas aproximadas y niebla por profundidad | El pez tropical y la mantarraya tienen animación y recorridos decorativos. Tiburón, tortuga, ballena, leviatán y guardián siguen pendientes |
+| Templos | Columnas acanaladas, piedra mapeada, cámaras iluminadas y relieves luminosos propios sobre la planta jugable | Los dos recintos conservan una distribución pequeña. Quedan arquitectura modular más extensa y nuevas cámaras |
+
+## Producción y revisión
+
+```bash
+tools/probe-art-stack.py
+tools/install-art-sources.sh
+tools/build-r02-art.sh
+tools/test.sh
+R02_RENDERER=gl_compatibility tools/visual-review.sh
+```
+
+La producción verificada utiliza Blender 4.3, Python, NumPy y datos MakeHuman/MPFB CC0 fijados por SHA y sumas de comprobación. El juego está empaquetado con los GLB y no descarga herramientas durante la ejecución. Godot importa tangentes y LOD automáticos y comprime las texturas embebidas como Basis Universal. Las palmeras se agrupan con MultiMesh. Los materiales generados incluyen mapas de color y normal, además de rugosidad según el material.
+
+| Herramienta | Estado en esta entrega |
+| --- | --- |
+| Blender, Python, MakeHuman/MPFB | Ejecución headless verificada. Se emplean malla, esqueleto y pesos CC0, sin necesidad de ejecutar la aplicación MakeHuman |
+| Geometry Nodes, MB-Lab | Entrada por archivo Blender mediante el adaptador de intercambio. Los árboles que producen instancias requieren que el autor las realice antes de exportar. MB-Lab no está instalado |
+| ComfyUI, Hunyuan3D, TRELLIS | Adaptación por GLTF/GLB/OBJ del resultado de fuentes auditadas. Modelos y servicios no instalados. La reconstrucción de alta resolución se debe ejecutar en un equipo compatible y revisar antes de integrar |
+| Material Maker | Entrega por texturas PBR conectadas en Blender. No está instalado en Cloud |
+| Poly Haven y ambientCG | Entrada por GLB/BLEND con declaración de procedencia y licencia. No se descargaron recursos de estos catálogos para la escena R02 |
+
+El adaptador `asset_factory/blender_scripts/import_exchange.py` recibe `--input`, `--output` y un JSON `--provenance` con `source` y `license`. Usa `CC0-1.0` para catálogos públicos con licencia verificada u `Original-MDFESTICAL` para recursos propios. Este registro se conserva junto al GLB. El adaptador no identifica licencias por inferencia.
+
+El visor guarda 14 imágenes de escenas Godot en `builds/revision-visual-r02/`: personaje por ambos lados, costa, isla, océano, ambos templos, arrecife, fauna, cuatro barcos y el interior de referencia del galeón. Las capturas usan cámaras de control, incluida una vista del galeón en seco para inspeccionar su bodega. Las pruebas headless del juego y ENet se ejecutan por separado.

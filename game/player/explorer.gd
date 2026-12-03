@@ -1,6 +1,6 @@
 extends CharacterBody3D
 
-const MODEL := preload("res://assets/models/explorer.glb")
+const AvatarVisual := preload("res://player/avatar_visual.gd")
 var oxygen := 100.0
 var health := 100.0
 var inventory := {"wood": 3, "pearl": 0, "relic": 0}
@@ -8,7 +8,7 @@ var wish := Vector2.ZERO
 var yaw := 0.0
 var rise := 0.0
 var message := ""
-var model: Node3D
+var model: AvatarVisual
 var swimming := false
 
 func _ready() -> void:
@@ -21,7 +21,7 @@ func _ready() -> void:
 	collider.shape = capsule
 	collider.position.y = .86
 	add_child(collider)
-	model = MODEL.instantiate() as Node3D
+	model = AvatarVisual.new()
 	add_child(model)
 
 func travel(delta: float, water_level: float, spawn: Vector3) -> void:

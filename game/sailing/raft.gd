@@ -1,7 +1,7 @@
 extends Node3D
 
 const PLANK := preload("res://assets/models/plank.glb")
-const RIG := preload("res://assets/models/voyager_rig.glb")
+const RIG := preload("res://assets/models/naval/rig_live_r02.glb")
 const WOOD := preload("res://sailing/wood.gdshader")
 const KEEL := Vector2i.ZERO
 const STEP := 2.0

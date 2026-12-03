@@ -7,6 +7,7 @@ const Explorer := preload("res://player/explorer.gd")
 const Slot := preload("res://save_system/slot.gd")
 const Network := preload("res://multiplayer/session.gd")
 const Controls := preload("res://interface/controls.gd")
+const Graphics := preload("res://interface/graphics_profile.gd")
 const SKY_SHADER := preload("res://ocean/sky.gdshader")
 
 var session := Network.new()
@@ -24,6 +25,7 @@ var environment: Environment
 var sun: DirectionalLight3D
 var sky_material: ShaderMaterial
 var graphics_profile := 1
+var exposure := 1.0
 var input_received: Dictionary = {}
 var controls: Controls
 var avatars: Dictionary = {}
@@ -39,12 +41,14 @@ var command_queue: Array[Dictionary] = []
 var local_notice := ""
 
 func _ready() -> void:
+	get_window().title = "MDFESTICAL — R02"
 	add_child(session)
 	if OS.has_feature("android"):
 		graphics_profile = 0
 	var preferences := ConfigFile.new()
 	if preferences.load("user://settings.cfg") == OK:
-		graphics_profile = clampi(int(preferences.get_value("video", "profile", graphics_profile)), 0, 2)
+		graphics_profile = clampi(int(preferences.get_value("video", "profile", graphics_profile)), 0, 3)
+		exposure = clampf(float(preferences.get_value("video", "exposure", 1.0)), .7, 1.4)
 	multiplayer.peer_connected.connect(peer_joined)
 	multiplayer.peer_disconnected.connect(peer_left)
 	multiplayer.connection_failed.connect(network_failed)
@@ -102,7 +106,7 @@ func show_menu(message: String) -> void:
 	title.add_theme_font_size_override("font_size", 54)
 	column.add_child(title)
 	var subtitle := Label.new()
-	subtitle.text = "R01  /  Ensenada de las Mareas"
+	subtitle.text = "R02  /  Ensenada de las Mareas"
 	subtitle.modulate = Color("#a9d8c7")
 	column.add_child(subtitle)
 	seed_input = LineEdit.new()
@@ -127,12 +131,21 @@ func show_menu(message: String) -> void:
 	menu_button(column, "Alojar partida", func() -> void: start_host(int(port_input.value), Slot.read(), int(seed_input.text)))
 	menu_button(column, "Unirse por dirección", join_host)
 	var profile := OptionButton.new()
-	profile.add_item("Gráficos · Rendimiento")
-	profile.add_item("Gráficos · Equilibrado")
-	profile.add_item("Gráficos · Detalle")
+	for label: String in Graphics.LABELS:
+		profile.add_item("Gráficos · " + label)
 	profile.select(graphics_profile)
 	profile.item_selected.connect(set_profile)
 	column.add_child(profile)
+	var exposure_label := Label.new()
+	exposure_label.text = "Exposición"
+	column.add_child(exposure_label)
+	var exposure_control := HSlider.new()
+	exposure_control.min_value = .7
+	exposure_control.max_value = 1.4
+	exposure_control.step = .05
+	exposure_control.value = exposure
+	exposure_control.value_changed.connect(set_exposure)
+	column.add_child(exposure_control)
 	status = Label.new()
 	status.text = message
 	column.add_child(status)
@@ -147,8 +160,16 @@ func menu_button(container: VBoxContainer, title: String, callback: Callable) ->
 
 func set_profile(profile: int) -> void:
 	graphics_profile = profile
+	save_graphics()
+
+func set_exposure(value: float) -> void:
+	exposure = value
+	save_graphics()
+
+func save_graphics() -> void:
 	var preferences := ConfigFile.new()
-	preferences.set_value("video", "profile", profile)
+	preferences.set_value("video", "profile", graphics_profile)
+	preferences.set_value("video", "exposure", exposure)
 	if preferences.save("user://settings.cfg") != OK:
 		status.text = "El perfil se aplicará durante esta sesión."
 
@@ -201,25 +222,25 @@ func start_world(world_seed: int, state: Dictionary) -> void:
 	environment.sky = sky
 	environment.background_mode = Environment.BG_SKY
 	environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	environment.ambient_light_color = Color("#c8e6e4")
+	environment.ambient_light_color = Color("#bce8ed")
 	environment.ambient_light_energy = .68
 	environment.fog_enabled = true
-	environment.fog_light_color = Color("#9fc4c6")
+	environment.fog_light_color = Color("#a4d1d9")
 	environment.fog_density = .003
 	scenery.environment = environment
 	stage.add_child(scenery)
 	sun = DirectionalLight3D.new()
 	sun.rotation_degrees = Vector3(-48, -34, 0)
-	sun.light_color = Color("#fff0ce")
+	sun.light_color = Color("#ffe5b4")
 	sun.light_energy = 1.18
-	sun.shadow_enabled = graphics_profile > 0
-	sun.directional_shadow_max_distance = 90.0 if graphics_profile == 2 else 48.0
 	stage.add_child(sun)
 	island = World.new()
+	island.decorative_density = graphics_profile
 	stage.add_child(island)
 	island.setup(world_seed)
 	ocean = Water.new()
-	ocean.subdivisions = [96, 144, 200][graphics_profile]
+	ocean.subdivisions = Graphics.OCEAN_GRID[graphics_profile]
+	ocean.refract = Graphics.advanced() and graphics_profile >= 2
 	stage.add_child(ocean)
 	raft = Raft.new()
 	stage.add_child(raft)
@@ -228,12 +249,12 @@ func start_world(world_seed: int, state: Dictionary) -> void:
 	if not dedicated:
 		camera = Camera3D.new()
 		camera.fov = 66
-		camera.far = [178.0, 245.0, 310.0][graphics_profile]
 		camera.current = true
 		stage.add_child(camera)
 		controls = Controls.new()
 		controls.command = action
 		stage.add_child(controls)
+	Graphics.apply(environment, sun, camera, get_viewport() if not dedicated else null, graphics_profile, exposure)
 	if multiplayer.is_server() and not dedicated:
 		ensure_avatar(1).position = spawn_point()
 	if not state.is_empty():
@@ -452,6 +473,8 @@ func execute(id: int, command: String, cell: Vector2i) -> void:
 	match command:
 		"use":
 			var outcome := island.interact(player.position + Vector3.UP * .7)
+			if not outcome.is_empty():
+				player.model.gesture = .75
 			match outcome:
 				"wood":
 					player.inventory.wood += 3
@@ -507,7 +530,7 @@ func _process(delta: float) -> void:
 	sun.rotation_degrees.x = -sin(day_phase * TAU) * 65.0
 	sun.rotation_degrees.y = day_phase * 360.0 - 130.0
 	sun.light_energy = lerpf(.14, .89, daylight)
-	sun.light_color = Color("#738db4").lerp(Color("#fff0ce"), daylight)
+	sun.light_color = Color("#738db4").lerp(Color("#ffe5b4"), daylight)
 	sky_material.set_shader_parameter("daylight", daylight)
 	sky_material.set_shader_parameter("wave_time", clock)
 	ocean.water_material.set_shader_parameter("daylight", daylight)
@@ -515,9 +538,9 @@ func _process(delta: float) -> void:
 	environment.ambient_light_energy = lerpf(.21, .53, daylight)
 	var id := multiplayer.get_unique_id()
 	var player: Explorer = avatars[id]
-	for avatar: Explorer in avatars.values():
-		var below := avatar.position.y + .8 < ocean.height_at(avatar.position)
-		avatar.model.rotation.x = lerpf(avatar.model.rotation.x, -.84 if below else 0.0, minf(1, delta * 5))
+	for peer_id: int in avatars:
+		var avatar: Explorer = avatars[peer_id]
+		avatar.model.present(delta, avatar.position, ocean.height_at(avatar.position), raft.pilot == peer_id, avatar.rise)
 	var focus := player.position + Vector3.UP * (1.05 if player.position.y < -.85 else 1.30)
 	var reverse := Vector3(0, -sin(pitch), cos(pitch)).rotated(Vector3.UP, yaw)
 	var desired := focus + reverse * (4.6 if player.position.y > -.6 else 2.8)
@@ -527,10 +550,13 @@ func _process(delta: float) -> void:
 	camera.position = desired if obstacle.is_empty() else obstacle.position.lerp(focus, .12)
 	if camera.position.distance_squared_to(focus) > .001:
 		camera.look_at(focus)
-	var underwater := camera.position.y < ocean.height_at(camera.position)
-	environment.fog_density = .061 if underwater else .0021
+	var eye := get_viewport().get_camera_3d().global_position
+	var underwater := eye.y < ocean.height_at(eye)
+	var depth := maxf(0.0, ocean.height_at(eye) - eye.y)
+	environment.fog_density = (Graphics.SUBMERGED_RANGE[graphics_profile] + depth * .0034) if underwater else .0021
 	environment.fog_sky_affect = 1.0 if underwater else .10
-	environment.fog_light_color = Color("#12547c") if underwater else Color("#9fc4c6")
+	environment.fog_light_color = Color("#31a4b1").lerp(Color("#173450"), clampf(depth / 14.0, 0, 1)) if underwater else Color("#a4d1d9")
+	ocean.show_wake(raft.deck.global_transform, raft.speed)
 	var cell := target_cell(player)
 	raft.ghost.visible = editor and player.position.distance_to(raft.deck.position) < 10.0
 	raft.ghost.position = raft.local_cell(cell) + Vector3.UP * .18

@@ -11,10 +11,11 @@ cleanup() {
 trap cleanup EXIT
 export XDG_CACHE_HOME="$test_dir/cache" XDG_CONFIG_HOME="$test_dir/config" XDG_DATA_HOME="$test_dir/data"
 mkdir -p "$XDG_CACHE_HOME" "$XDG_CONFIG_HOME" "$XDG_DATA_HOME"
-python3 asset_factory/validators/glb.py game/assets/models/*.glb
+python3 asset_factory/validators/glb.py game/assets/models/*.glb game/assets/models/naval/*.glb
 "$godot_bin" --headless --path game --editor --import --quit > "$test_dir/import.log" 2>&1
 if grep -E 'ERROR|SCRIPT ERROR' "$test_dir/import.log"; then exit 1; fi
 timeout 25 "$godot_bin" --headless --path game --script res://tests/smoke.gd
+timeout 20 "$godot_bin" --headless --path game --script res://tests/art_contracts.gd
 export XDG_DATA_HOME="$test_dir/host"
 mkdir -p "$XDG_DATA_HOME"
 "$godot_bin" --headless --path game -- --dedicated --port=24631 > "$test_dir/host.log" 2>&1 &
