@@ -1,0 +1,82 @@
+name: MDFESTICAL R01
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main, develop]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  GODOT_VERSION: 4.7.2
+
+jobs:
+  validate-and-build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Godot and export templates
+        shell: bash
+        run: |
+          set -euo pipefail
+          release="https://github.com/godotengine/godot-builds/releases/download/${GODOT_VERSION}-stable"
+          name="Godot_v${GODOT_VERSION}-stable"
+          curl -fsSL --retry 3 "$release/${name}_linux.x86_64.zip" -o "$RUNNER_TEMP/godot.zip"
+          curl -fsSL --retry 3 "$release/${name}_export_templates.tpz" -o "$RUNNER_TEMP/templates.tpz"
+          unzip -q "$RUNNER_TEMP/godot.zip" -d "$RUNNER_TEMP/godot"
+          ln -s "$RUNNER_TEMP/godot/${name}_linux.x86_64" "$RUNNER_TEMP/godot/godot"
+          echo "$RUNNER_TEMP/godot" >> "$GITHUB_PATH"
+          templates="$HOME/.local/share/godot/export_templates/${GODOT_VERSION}.stable"
+          mkdir -p "$templates"
+          unzip -jo "$RUNNER_TEMP/templates.tpz" 'templates/windows_release_x86_64*.exe' 'templates/linux_release.x86_64' 'templates/android_debug.apk' 'templates/android_release.apk' -d "$templates"
+      - name: Install Blender
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y blender
+      - name: Regenerate and validate assets
+        run: |
+          blender -b -t 2 --python-exit-code 1 --python asset_factory/blender_scripts/generate.py -- --output game/assets/models
+          python3 asset_factory/validators/glb.py game/assets/models/*.glb
+      - name: Validate scenes and run gameplay and ENet tests
+        run: tools/test.sh
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Install Android build tools and configure a temporary debug key
+        shell: bash
+        run: |
+          sdkmanager 'platform-tools' 'platforms;android-36' 'build-tools;36.0.0'
+          keytool -genkeypair -keystore "$RUNNER_TEMP/debug.keystore" -storepass android -keypass android -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 -dname 'CN=Mdfestical CI Debug'
+          mkdir -p "$HOME/.config/godot"
+          cat > "$HOME/.config/godot/editor_settings-4.7.tres" <<SETTINGS
+          [gd_resource type="EditorSettings" format=3]
+
+          [resource]
+          export/android/java_sdk_path = "$JAVA_HOME"
+          export/android/android_sdk_path = "$ANDROID_HOME"
+          export/android/debug_keystore = "$RUNNER_TEMP/debug.keystore"
+          export/android/debug_keystore_user = "androiddebugkey"
+          export/android/debug_keystore_pass = "android"
+          SETTINGS
+      - name: Export Windows, Android and dedicated Linux server
+        shell: bash
+        run: |
+          mkdir -p builds/{windows,android,server}
+          godot --headless --path game --export-release Windows
+          godot --headless --path game --export-debug Android
+          godot --headless --path game --export-release 'Dedicated Linux'
+          test -s builds/windows/Mdfestical.exe
+          test -s builds/android/Mdfestical.apk
+          test -x builds/server/MdfesticalServer.x86_64
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify builds/android/Mdfestical.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mdfestical-r01
+          path: builds/
+          if-no-files-found: error
+          retention-days: 14
