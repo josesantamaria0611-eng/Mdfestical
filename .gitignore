@@ -1,0 +1,4 @@
+**/.godot/
+**/__pycache__/
+builds/
+asset_factory/previews/
