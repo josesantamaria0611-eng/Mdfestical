@@ -15,7 +15,7 @@ static func apply(environment: Environment, sun: DirectionalLight3D, camera: Cam
 	sun.directional_shadow_max_distance = SHADOW_DISTANCE[level]
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS if level >= 2 		else DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
 	sun.light_angular_distance = 1.25 if level >= 2 else .55
-	environment.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	environment.tonemap_mode = Environment.TONE_MAPPER_ACES
 	environment.tonemap_exposure = exposure
 	environment.adjustment_enabled = true
 	environment.adjustment_saturation = 1.10

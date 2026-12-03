@@ -529,13 +529,13 @@ func _process(delta: float) -> void:
 	var daylight := smoothstep(-.14, .25, sin(day_phase * TAU))
 	sun.rotation_degrees.x = -sin(day_phase * TAU) * 65.0
 	sun.rotation_degrees.y = day_phase * 360.0 - 195.0
-	sun.light_energy = lerpf(.14, 1.45, daylight)
+	sun.light_energy = lerpf(.14, 1.17, daylight)
 	sun.light_color = Color("#738db4").lerp(Color("#ffd8a6"), daylight)
 	sky_material.set_shader_parameter("daylight", daylight)
 	sky_material.set_shader_parameter("wave_time", clock)
 	ocean.water_material.set_shader_parameter("daylight", daylight)
 	island.light_seabed(clock, daylight)
-	environment.ambient_light_energy = lerpf(.19, .42, daylight)
+	environment.ambient_light_energy = lerpf(.19, .36, daylight)
 	var id := multiplayer.get_unique_id()
 	var player: Explorer = avatars[id]
 	for peer_id: int in avatars:

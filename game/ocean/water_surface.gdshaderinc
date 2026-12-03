@@ -85,6 +85,6 @@ void fragment() {
 	ALBEDO = mix(water,vec3(.75,.85,.83)*mix(.56,1.,daylight),foam);
 	NORMAL = water_normal;
 	ROUGHNESS = mix(.19,.67,foam);
-	SPECULAR = .63;
+	SPECULAR = .44;
 	ALPHA = opacity;
 }

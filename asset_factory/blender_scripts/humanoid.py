@@ -186,12 +186,12 @@ def folds(p,angle,row):
     return p
 
 
-jacket=[(.844,.021,.195,.103),(.875,.022,.188,.104),(.945,.024,.153,.092),
+jacket=[(.889,.021,.175,.099),(.909,.022,.166,.102),(.945,.024,.153,.092),
         (1.037,.026,.147,.097),(1.143,.025,.157,.112),(1.235,.021,.174,.119),
         (1.333,.022,.191,.114),(1.407,.017,.204,.085),(1.438,.014,.143,.070),
         (1.452,.017,.074,.057)]
 rings("Chaqueta entallada de navegación",upright(jacket),48,indigo,trunk_weight,True,folds)
-rings("Vuelta inferior de la chaqueta",upright([(.842,.021,.201,.108),(.865,.021,.192,.107),(.89,.022,.185,.102)]),
+rings("Vuelta inferior de la chaqueta",upright([(.886,.021,.174,.104),(.895,.021,.176,.104),(.910,.022,.170,.101)]),
       48,jade,trunk_weight)
 rings("Cinturón de doble vuelta",upright([(.907,.019,.168,.103),(.913,.019,.174,.107),(.952,.019,.167,.107),(.959,.019,.159,.102)]),48,leather,constant("pelvis"))
 rings("Cuello anatómico",upright([(1.390,.021,.071,.064),(1.447,.017,.060,.056),
@@ -227,7 +227,8 @@ for side, sign in (("l",1),("r",-1)):
     def arm_weight(i,p,side=side):
         blend=max(0,min(1,(1.245-p.z)/.122))
         return {"upperarm_"+side:1-blend,"lowerarm_"+side:blend}
-    sleeve=[((sign*.172,.019,1.407),.084,.075),((sign*.223,.018,1.354),.080,.074),
+    sleeve=[((sign*.145,.011,1.383),.038,.041),((sign*.186,.015,1.402),.055,.063),
+            ((sign*.218,.018,1.362),.069,.068),
             ((sign*.268,.015,1.298),.068,.066),((sign*.311,.016,1.239),.059,.058),
             ((sign*.348,.007,1.184),.054,.049),((sign*.375,-.005,1.137),.049,.048),
             ((sign*.402,-.019,1.079),.038,.038)]
@@ -272,6 +273,20 @@ for side, sign in (("l",1),("r",-1)):
         return p
     rings("Puntera cosida y suela "+side,boot,36,boot_leather,constant("foot_"+side),True,sole)
 
+def satchel():
+    rows=[((.161,.066,.868),(1,0,0),(0,1,0),.034,.026),
+          ((.180,.068,.827),(1,0,0),(0,1,0),.068,.045),
+          ((.180,.071,.773),(1,0,0),(0,1,0),.067,.048),
+          ((.173,.07,.733),(1,0,0),(0,1,0),.053,.037)]
+    rings("Cartera de bitácora",rows,32,leather,constant("pelvis"))
+    ribbon("Solapa de la cartera",[(.177,.026,.841),(.185,.022,.816),(.177,.023,.787)],
+           .071,boot_leather,constant("pelvis"),.003)
+    tube("Cierre de la cartera", [((.181,.018,.793),.009,.009),((.181,.012,.803),.012,.011)],
+         12,bronze,constant("pelvis"))
+
+
+satchel()
+
 # Face cross-sections preserve the jaw, cheekbones, eye sockets and a distinct brow.
 head_specs=[(1.515,.017,.039,.041),(1.537,-.007,.047,.053),(1.558,-.008,.065,.069),
             (1.583,-.003,.079,.086),(1.613,.004,.089,.089),(1.639,.011,.095,.090),
@@ -312,22 +327,22 @@ def globe(name, cx, cy, cz, rx, ry, rz, surface):
 for sign in (-1,1):
     globe("Oreja modelada",sign*.093,.015,1.634,.021,.018,.038,skin)
     globe("Concha de oreja",sign*.103,.003,1.636,.011,.011,.023,skin_shadow)
-    globe("Globo ocular",sign*.042,-.061,1.667,.024,.021,.014,eye)
-    globe("Iris",sign*.042,-.081,1.668,.012,.0038,.0114,iris)
-    globe("Pupila",sign*.042,-.0842,1.668,.0057,.0019,.0069,pupil)
+    globe("Globo ocular",sign*.042,-.061,1.667,.020,.0176,.0114,eye)
+    globe("Iris",sign*.042,-.0779,1.668,.009,.003,.0077,iris)
+    globe("Pupila",sign*.042,-.0805,1.668,.0042,.0019,.0048,pupil)
     for lower in (False,True):
         points=[]
         for i in range(17):
             t=i/16
-            z=1.668+(-1 if lower else 1)*.012*math.sin(t*math.pi)+.003*(t-.5)
-            points.append(((sign*.042+(t-.5)*.050,-.070-.011*math.sin(math.pi*t),z),.0032,.0043))
+            z=1.668+(-1 if lower else 1)*.0095*math.sin(t*math.pi)+.003*(t-.5)
+            points.append(((sign*.042+(t-.5)*.043,-.068-.010*math.sin(math.pi*t),z),.0018,.0026))
         tube("Párpado tallado",points,10,skin_shadow if lower else hair,constant("head"))
     brow_path=[((sign*(.018+.048*i/14),-.080+.018*(i/14)**2,
                1.692+.007*math.sin(math.pi*i/14)),.0045,.0034) for i in range(15)]
     tube("Ceja curva",brow_path,10,hair,constant("head"))
     globe("Sombra nasal", sign*.012,-.111,1.624,.007,.003,.0035,skin_shadow)
 mouth=[(((i/24-.5)*.059,-.095-.010*math.sin(math.pi*i/24),1.586+
-          .003*math.sin(math.pi*i/24)),.0035,.0026) for i in range(25)]
+          -.0021*math.sin(math.pi*i/24)),.0022,.0020) for i in range(25)]
 tube("Línea de labios",mouth,10,skin_shadow,constant("head"))
 
 # Scalp and swept strands are original geometry with individual silhouettes.
@@ -406,7 +421,7 @@ def animate(name, length, arm_amplitude=0, leg_amplitude=0, submerged=False, jum
             knee.rotation_quaternion = around(knee,(1,0,0), max(0., direction*swing)*leg_amplitude*.85 + (.38 if jump else 0))
             for stem in ("index", "middle", "ring", "pinky"):
                 finger = rig.pose.bones[stem+"_02_"+side]
-                finger.rotation_quaternion = around(finger,(0,0,1), direction*(.30 if helm else .13))
+                finger.rotation_quaternion = around(finger,(0,0,1), direction*(.36 if helm else .23))
         spine = rig.pose.bones["spine_02"]
         spine.rotation_quaternion = around(spine,(0,0,1), .045*swing)
         for bone in rig.pose.bones:
