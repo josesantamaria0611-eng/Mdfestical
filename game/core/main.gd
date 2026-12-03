@@ -534,6 +534,7 @@ func _process(delta: float) -> void:
 	sky_material.set_shader_parameter("daylight", daylight)
 	sky_material.set_shader_parameter("wave_time", clock)
 	ocean.water_material.set_shader_parameter("daylight", daylight)
+	ocean.water_material.set_shader_parameter("sun_direction", sun.global_basis.z)
 	island.light_seabed(clock, daylight)
 	environment.ambient_light_energy = lerpf(.19, .36, daylight)
 	var id := multiplayer.get_unique_id()

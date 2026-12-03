@@ -3,6 +3,7 @@ uniform float daylight = 1.0;
 uniform vec4 waves[5];
 uniform vec4 vessel = vec4(1000., 1000., 1., 0.);
 uniform float wake_strength;
+uniform vec3 sun_direction = vec3(.24,.63,.69);
 varying vec3 surface_world;
 
 void vertex() {
@@ -62,7 +63,9 @@ void fragment() {
 #endif
 	vec3 body = mix(vec3(.012,.067,.156),vec3(.044,.54,.417),shelf)*mix(.42,1.,daylight);
 	vec3 sky = mix(vec3(.35,.61,.72),vec3(.066,.27,.51),smoothstep(0.,.65,reflected.y));
-	vec3 water = mix(body,sky*mix(.31,.74,daylight),fresnel);
+	vec3 water = mix(body,sky*mix(.23,.75,daylight),.47*fresnel);
+	float sun_glint = pow(max(0.,dot(normalize(reflected),normalize(sun_direction))),44.);
+	water += vec3(.73,.39,.18)*sun_glint*daylight*.38;
 	float breaker = 1.-smoothstep(.09,1.25,abs(radius-26.45+.37*sin(wave_time*.83+p.y*.24)));
 	float lace = .63*sin(dot(p,vec2(1.38,1.77))+sin(p.y*3.1)+wave_time*.68)
 		+.25*cos(dot(p,vec2(-2.44,1.05))-.8*wave_time);
@@ -82,7 +85,7 @@ void fragment() {
 	water = mix(transmission*exp(-optical_depth*vec3(.44,.17,.11)),water,opacity);
 	opacity = .98;
 #endif
-	ALBEDO = mix(water,vec3(.75,.85,.83)*mix(.56,1.,daylight),foam);
+	ALBEDO = mix(water,vec3(.75,.85,.83)*mix(.41,.83,daylight),foam);
 	NORMAL = water_normal;
 	ROUGHNESS = mix(.19,.67,foam);
 	SPECULAR = .44;
