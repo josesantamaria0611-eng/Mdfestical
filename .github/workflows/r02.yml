@@ -1,10 +1,10 @@
-name: MDFESTICAL R01
+name: MDFESTICAL R02
 
 on:
   push:
     branches: [main, develop]
   pull_request:
-    branches: [main, develop]
+    branches: [main, develop, codex/core]
   workflow_dispatch:
 
 permissions:
@@ -40,7 +40,7 @@ jobs:
       - name: Regenerate and validate assets
         run: |
           PYTHONPATH=/usr/lib/python3/dist-packages /usr/bin/blender --python-use-system-env -b -t 2 --python-exit-code 1 --python asset_factory/blender_scripts/generate.py -- --output game/assets/models
-          python3 asset_factory/validators/glb.py game/assets/models/*.glb
+          PYTHONPATH=/usr/lib/python3/dist-packages tools/build-r02-art.sh
       - name: Validate scenes and run gameplay and ENet tests
         run: tools/test.sh
       - uses: actions/setup-java@v5
@@ -77,17 +77,17 @@ jobs:
       - name: Export Windows, Android and dedicated Linux server
         shell: bash
         run: |
-          mkdir -p builds/{windows,android,server}
+          mkdir -p builds/r02/{windows,android,server}
           godot --headless --path game --export-release Windows
           godot --headless --path game --export-debug Android
           godot --headless --path game --export-release 'Dedicated Linux'
-          test -s builds/windows/Mdfestical.exe
-          test -s builds/android/Mdfestical.apk
-          test -x builds/server/MdfesticalServer.x86_64
-          "$MDFESTICAL_ANDROID_SDK/build-tools/36.0.0/apksigner" verify builds/android/Mdfestical.apk
+          test -s builds/r02/windows/Mdfestical.exe
+          test -s builds/r02/android/Mdfestical.apk
+          test -x builds/r02/server/MdfesticalServer.x86_64
+          "$MDFESTICAL_ANDROID_SDK/build-tools/36.0.0/apksigner" verify builds/r02/android/Mdfestical.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: mdfestical-r01
-          path: builds/
+          name: mdfestical-r02
+          path: builds/r02/
           if-no-files-found: error
           retention-days: 14

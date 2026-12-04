@@ -29,3 +29,7 @@ Android tiene joystick táctil, giro arrastrando a la derecha y botones de acci�
 - `tools/export.sh` exporta los tres perfiles con plantillas Godot 4.7.2. Android requiere JDK 21, SDK Android con platform-tools, build-tools y una clave de depuración configurada en Godot.
 - Los builds de CI se publican como artefacto de la ejecución en GitHub Actions.
 - Para reconstruir arte y revisar vistas consulta [el estándar](docs/ASSET_STANDARDS.md). Para operar un servidor consulta [multijugador](docs/MULTIPLAYER.md).
+
+## Reconstrucción visual R02
+
+El punto de control R01 está en la etiqueta `r01-stable`. Consulta [R02 · Reconstrucción visual](docs/R02_VISUAL.md) para los perfiles, la procedencia de los modelos, las evidencias y las diferencias con las referencias artísticas. Los binarios de R02 se exportan a `builds/r02/`.

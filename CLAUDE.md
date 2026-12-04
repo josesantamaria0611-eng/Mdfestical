@@ -1,5 +1,9 @@
 # Contenido visual de MDFESTICAL
 
+Para continuar la reconstrucción visual, empieza por el [relevo R02](docs/HANDOFF_R02.md). Contiene la rama de partida, la evidencia jugable y las prioridades vigentes.
+
+## Directrices iniciales de R01
+
 Trabaja en `claude/assets` o en una rama `feature/*` basada en `develop` cuando R01 se integre. Reutiliza los contratos de pivotes y materiales del repositorio.
 
 1. Sustituye el explorador provisional por una malla propia con esqueleto, locomoción, salto y natación. Entrega revisiones frontal, posterior, lateral, superior y perspectiva.

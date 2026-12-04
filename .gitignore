@@ -2,3 +2,5 @@
 **/__pycache__/
 builds/
 asset_factory/previews/
+
+asset_factory/vendor/

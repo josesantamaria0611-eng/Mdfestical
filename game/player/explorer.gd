@@ -1,6 +1,6 @@
 extends CharacterBody3D
 
-const MODEL := preload("res://assets/models/explorer.glb")
+const AvatarVisual := preload("res://player/avatar_visual.gd")
 var oxygen := 100.0
 var health := 100.0
 var inventory := {"wood": 3, "pearl": 0, "relic": 0}
@@ -8,8 +8,9 @@ var wish := Vector2.ZERO
 var yaw := 0.0
 var rise := 0.0
 var message := ""
-var model: Node3D
+var model: AvatarVisual
 var swimming := false
+var airborne := false
 
 func _ready() -> void:
 	floor_snap_length = .35
@@ -21,7 +22,7 @@ func _ready() -> void:
 	collider.shape = capsule
 	collider.position.y = .86
 	add_child(collider)
-	model = MODEL.instantiate() as Node3D
+	model = AvatarVisual.new()
 	add_child(model)
 
 func travel(delta: float, water_level: float, spawn: Vector3) -> void:
@@ -44,6 +45,7 @@ func travel(delta: float, water_level: float, spawn: Vector3) -> void:
 	else:
 		velocity.y -= 17.0 * delta
 	move_and_slide()
+	airborne = not swimming and not is_on_floor()
 	var submerged := position.y + 1.35 < water_level
 	oxygen = move_toward(oxygen, 0.0 if submerged else 100.0, delta * (3.5 if submerged else 30.0))
 	if oxygen <= 0:

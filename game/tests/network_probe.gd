@@ -40,7 +40,17 @@ func run() -> void:
 		printerr("Authoritative resource and inventory were not replicated ", player.inventory)
 		quit(1)
 		return
+	Input.action_press("forward")
+	await wait_frames(86)
+	Input.action_release("forward")
+	await wait_frames(8)
+	game.select_fitting(0, 1)
+	await wait_frames(18)
+	if game.raft.equipped.x != 1 or player.inventory.wood != 4:
+		printerr("Authoritative fitting or its inventory cost was not replicated")
+		quit(1)
+		return
 	game.action("exit")
 	await process_frame
-	print("PASS ENet join, authoritative movement, collection and world replication")
+	print("PASS ENet join, authoritative movement, collection, fittings and world replication")
 	quit()

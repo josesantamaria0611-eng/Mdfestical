@@ -6,7 +6,10 @@ const Raft := preload("res://sailing/raft.gd")
 const Explorer := preload("res://player/explorer.gd")
 const Slot := preload("res://save_system/slot.gd")
 const Network := preload("res://multiplayer/session.gd")
+const FittingCatalog := preload("res://sailing/fitting_catalog.gd")
+const NavalRange := preload("res://sailing/range_course.gd")
 const Controls := preload("res://interface/controls.gd")
+const Graphics := preload("res://interface/graphics_profile.gd")
 const SKY_SHADER := preload("res://ocean/sky.gdshader")
 
 var session := Network.new()
@@ -19,11 +22,14 @@ var stage: Node3D
 var island: World
 var ocean: Water
 var raft: Raft
+var naval_range: NavalRange
+var yard_open := false
 var camera: Camera3D
 var environment: Environment
 var sun: DirectionalLight3D
 var sky_material: ShaderMaterial
 var graphics_profile := 1
+var exposure := 1.0
 var input_received: Dictionary = {}
 var controls: Controls
 var avatars: Dictionary = {}
@@ -39,12 +45,14 @@ var command_queue: Array[Dictionary] = []
 var local_notice := ""
 
 func _ready() -> void:
+	get_window().title = "MDFESTICAL — R02"
 	add_child(session)
 	if OS.has_feature("android"):
 		graphics_profile = 0
 	var preferences := ConfigFile.new()
 	if preferences.load("user://settings.cfg") == OK:
-		graphics_profile = clampi(int(preferences.get_value("video", "profile", graphics_profile)), 0, 2)
+		graphics_profile = clampi(int(preferences.get_value("video", "profile", graphics_profile)), 0, 3)
+		exposure = clampf(float(preferences.get_value("video", "exposure", 1.0)), .7, 1.4)
 	multiplayer.peer_connected.connect(peer_joined)
 	multiplayer.peer_disconnected.connect(peer_left)
 	multiplayer.connection_failed.connect(network_failed)
@@ -64,7 +72,8 @@ func _ready() -> void:
 func bind_keys() -> void:
 	var keys := {"forward": KEY_W, "back": KEY_S, "left": KEY_A, "right": KEY_D,
 		"up": KEY_SPACE, "down": KEY_CTRL, "use": KEY_E, "helm": KEY_F,
-		"anchor": KEY_H, "editor": KEY_B, "add": KEY_Q, "remove": KEY_R, "save": KEY_F5}
+		"anchor": KEY_H, "editor": KEY_B, "add": KEY_Q, "remove": KEY_R, "save": KEY_F5,
+		"yard": KEY_J, "fire": KEY_G}
 	for action: String in keys:
 		InputMap.add_action(action)
 		var event := InputEventKey.new()
@@ -73,7 +82,8 @@ func bind_keys() -> void:
 	var buttons := {"up": JOY_BUTTON_A, "down": JOY_BUTTON_B, "use": JOY_BUTTON_X,
 		"helm": JOY_BUTTON_Y, "anchor": JOY_BUTTON_RIGHT_SHOULDER,
 		"editor": JOY_BUTTON_LEFT_SHOULDER, "add": JOY_BUTTON_DPAD_UP,
-		"remove": JOY_BUTTON_DPAD_DOWN, "save": JOY_BUTTON_BACK}
+		"remove": JOY_BUTTON_DPAD_DOWN, "save": JOY_BUTTON_BACK,
+		"yard": JOY_BUTTON_RIGHT_STICK, "fire": JOY_BUTTON_LEFT_STICK}
 	buttons["ui_cancel"] = JOY_BUTTON_START
 	for action: String in buttons:
 		var event := InputEventJoypadButton.new()
@@ -102,7 +112,7 @@ func show_menu(message: String) -> void:
 	title.add_theme_font_size_override("font_size", 54)
 	column.add_child(title)
 	var subtitle := Label.new()
-	subtitle.text = "R01  /  Ensenada de las Mareas"
+	subtitle.text = "R02  /  Ensenada de las Mareas"
 	subtitle.modulate = Color("#a9d8c7")
 	column.add_child(subtitle)
 	seed_input = LineEdit.new()
@@ -127,12 +137,21 @@ func show_menu(message: String) -> void:
 	menu_button(column, "Alojar partida", func() -> void: start_host(int(port_input.value), Slot.read(), int(seed_input.text)))
 	menu_button(column, "Unirse por dirección", join_host)
 	var profile := OptionButton.new()
-	profile.add_item("Gráficos · Rendimiento")
-	profile.add_item("Gráficos · Equilibrado")
-	profile.add_item("Gráficos · Detalle")
+	for label: String in Graphics.LABELS:
+		profile.add_item("Gráficos · " + label)
 	profile.select(graphics_profile)
 	profile.item_selected.connect(set_profile)
 	column.add_child(profile)
+	var exposure_label := Label.new()
+	exposure_label.text = "Exposición"
+	column.add_child(exposure_label)
+	var exposure_control := HSlider.new()
+	exposure_control.min_value = .7
+	exposure_control.max_value = 1.4
+	exposure_control.step = .05
+	exposure_control.value = exposure
+	exposure_control.value_changed.connect(set_exposure)
+	column.add_child(exposure_control)
 	status = Label.new()
 	status.text = message
 	column.add_child(status)
@@ -147,8 +166,16 @@ func menu_button(container: VBoxContainer, title: String, callback: Callable) ->
 
 func set_profile(profile: int) -> void:
 	graphics_profile = profile
+	save_graphics()
+
+func set_exposure(value: float) -> void:
+	exposure = value
+	save_graphics()
+
+func save_graphics() -> void:
 	var preferences := ConfigFile.new()
-	preferences.set_value("video", "profile", profile)
+	preferences.set_value("video", "profile", graphics_profile)
+	preferences.set_value("video", "exposure", exposure)
 	if preferences.save("user://settings.cfg") != OK:
 		status.text = "El perfil se aplicará durante esta sesión."
 
@@ -185,6 +212,7 @@ func start_world(world_seed: int, state: Dictionary) -> void:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	clock = 0.0
 	editor = false
+	yard_open = false
 	yaw = -PI / 2
 	pitch = -.38
 	local_notice = ""
@@ -201,39 +229,42 @@ func start_world(world_seed: int, state: Dictionary) -> void:
 	environment.sky = sky
 	environment.background_mode = Environment.BG_SKY
 	environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	environment.ambient_light_color = Color("#c8e6e4")
+	environment.ambient_light_color = Color("#bce8ed")
 	environment.ambient_light_energy = .68
 	environment.fog_enabled = true
-	environment.fog_light_color = Color("#9fc4c6")
+	environment.fog_light_color = Color("#a4d1d9")
 	environment.fog_density = .003
 	scenery.environment = environment
 	stage.add_child(scenery)
 	sun = DirectionalLight3D.new()
 	sun.rotation_degrees = Vector3(-48, -34, 0)
-	sun.light_color = Color("#fff0ce")
+	sun.light_color = Color("#ffd8a6")
 	sun.light_energy = 1.18
-	sun.shadow_enabled = graphics_profile > 0
-	sun.directional_shadow_max_distance = 90.0 if graphics_profile == 2 else 48.0
 	stage.add_child(sun)
 	island = World.new()
+	island.decorative_density = graphics_profile
 	stage.add_child(island)
 	island.setup(world_seed)
 	ocean = Water.new()
-	ocean.subdivisions = [96, 144, 200][graphics_profile]
+	ocean.subdivisions = Graphics.OCEAN_GRID[graphics_profile]
+	ocean.refract = Graphics.advanced() and graphics_profile >= 2
 	stage.add_child(ocean)
 	raft = Raft.new()
 	stage.add_child(raft)
 	raft.deck.position = Vector3(29, .38, 1)
 	raft.deck.rotation.y = -PI / 2
+	naval_range = NavalRange.new()
+	stage.add_child(naval_range)
 	if not dedicated:
 		camera = Camera3D.new()
 		camera.fov = 66
-		camera.far = [178.0, 245.0, 310.0][graphics_profile]
 		camera.current = true
 		stage.add_child(camera)
 		controls = Controls.new()
 		controls.command = action
+		controls.select_fitting = select_fitting
 		stage.add_child(controls)
+	Graphics.apply(environment, sun, camera, get_viewport() if not dedicated else null, graphics_profile, exposure)
 	if multiplayer.is_server() and not dedicated:
 		ensure_avatar(1).position = spawn_point()
 	if not state.is_empty():
@@ -315,12 +346,16 @@ func submit_command(command: String, cell: Vector2i) -> void:
 
 func world_state() -> Dictionary:
 	return {"raft": raft.deck.transform, "plan": raft.plan(), "anchor": raft.anchor,
-		"pilot": raft.pilot, "taken": island.taken, "opened": island.opened}
+		"pilot": raft.pilot, "taken": island.taken, "opened": island.opened,
+		"fittings": raft.fit_state(), "range": naval_range.state(), "steering": raft.steering}
 
 func apply_world(state: Dictionary) -> void:
 	raft.deck.transform = state.raft
 	raft.apply_plan(state.plan)
+	raft.apply_fittings(state.get("fittings", FittingCatalog.BASIC))
+	naval_range.apply_state(state.get("range", {}))
 	raft.anchor = state.anchor
+	raft.steering = clampf(float(state.get("steering", 0.0)), -1.0, 1.0)
 	raft.pilot = state.get("pilot", 0) if not multiplayer.is_server() else 0
 	island.apply_progress(state.taken, state.opened)
 
@@ -339,6 +374,7 @@ func snapshot(time: float, state: Dictionary, players: Dictionary) -> void:
 		player.health = data[3]
 		player.inventory = data[4]
 		player.message = data[5]
+		player.airborne = data[6] if data.size() > 6 else false
 	for id: int in avatars.keys():
 		if not players.has(id):
 			peer_left(id)
@@ -348,7 +384,7 @@ func send_snapshot() -> void:
 	for id: int in avatars:
 		var player: Explorer = avatars[id]
 		players[id] = [player.position, player.model.rotation.y, player.oxygen,
-			player.health, player.inventory, player.message]
+			player.health, player.inventory, player.message, player.airborne]
 	snapshot.rpc(clock, world_state(), players)
 
 func _physics_process(delta: float) -> void:
@@ -356,6 +392,7 @@ func _physics_process(delta: float) -> void:
 		return
 	clock += delta
 	ocean.advance(clock)
+	naval_range.animate_buoys(ocean, clock)
 	var id := multiplayer.get_unique_id()
 	if not dedicated:
 		var motion := Input.get_vector("left", "right", "forward", "back")
@@ -363,7 +400,11 @@ func _physics_process(delta: float) -> void:
 		var vertical := Input.get_axis("down", "up") + float(controls.up) - float(controls.down)
 		var look := controls.look_delta * .005 + stick_vector(JOY_AXIS_RIGHT_X, JOY_AXIS_RIGHT_Y) * delta * 2.1
 		controls.look_delta = Vector2.ZERO
-		look_at_input(look)
+		if yard_open:
+			motion = Vector2.ZERO
+			vertical = 0
+		else:
+			look_at_input(look)
 		if multiplayer.is_server():
 			set_input(id, motion, yaw, vertical)
 		else:
@@ -382,10 +423,12 @@ func _physics_process(delta: float) -> void:
 		if avatars.has(raft.pilot):
 			pilot_motion = avatars[raft.pilot].wish
 		raft.sail(delta, ocean, island, pilot_motion)
+		if naval_range.simulate(delta, island) and avatars.has(raft.pilot):
+			avatars[raft.pilot].message = "Impacto en el campo de pruebas."
 		for player_id: int in avatars:
 			var player: Explorer = avatars[player_id]
 			if player_id == raft.pilot:
-				player.position = raft.deck.to_global(Vector3(0, .15, 0))
+				player.position = raft.deck.to_global(Raft.HELM_STAND)
 				player.model.rotation.y = raft.deck.rotation.y
 				player.velocity = Vector3.ZERO
 			else:
@@ -413,8 +456,9 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		look_at_input(event.relative * .0032)
 	if event.is_action_pressed("ui_cancel"):
-		action("exit")
-	for command: String in ["use", "helm", "anchor", "editor", "add", "remove", "save"]:
+		action("yard" if yard_open else "exit")
+		return
+	for command: String in ["use", "helm", "anchor", "editor", "add", "remove", "save", "yard", "fire"]:
 		if event.is_action_pressed(command):
 			action(command)
 
@@ -427,6 +471,16 @@ func action(command: String) -> void:
 	if command == "exit":
 		return_to_menu("")
 		return
+	if command == "yard":
+		yard_open = not yard_open
+		controls.fitting_panel.visible = yard_open
+		if not controls.touch_enabled:
+			Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if yard_open else Input.MOUSE_MODE_CAPTURED
+		if yard_open and avatars.has(multiplayer.get_unique_id()):
+			refresh_yard(avatars[multiplayer.get_unique_id()])
+			var close: Button = controls.fitting_panel.find_children("*", "Button", true, false).back()
+			close.grab_focus()
+		return
 	if command == "editor":
 		editor = not editor
 		return
@@ -438,11 +492,49 @@ func action(command: String) -> void:
 	if command == "save" and not multiplayer.is_server():
 		local_notice = "El anfitrión administra el guardado."
 		return
-	var cell := target_cell(avatars[id])
+	queue_order(command, target_cell(avatars[id]))
+
+func select_fitting(slot: int, tier: int) -> void:
+	queue_order("fit", Vector2i(slot, tier))
+
+func queue_order(command: String, cell: Vector2i) -> void:
+	var id := multiplayer.get_unique_id()
+	if not avatars.has(id):
+		return
 	if multiplayer.is_server():
 		command_queue.append({"id": id, "command": command, "cell": cell})
 	else:
 		submit_command.rpc_id(1, command, cell)
+
+func can_fit(player: Explorer) -> bool:
+	return raft.anchor and player.position.distance_to(raft.deck.position) <= 5.0
+
+func refresh_yard(player: Explorer) -> void:
+	controls.fitting_panel.refresh(raft.equipped, raft.owned, player.inventory.wood, can_fit(player))
+
+func fit(player: Explorer, slot: int, tier: int) -> void:
+	if slot < 0 or slot >= 3 or tier < 0 or tier > 2:
+		return
+	if not can_fit(player):
+		player.message = "Fondea la balsa y acércate al casco."
+		return
+	var equipped := raft.equipped
+	var owned := raft.owned
+	if equipped[slot] == tier:
+		return
+	if tier > owned[slot] + 1:
+		player.message = "Fabrica el nivel anterior."
+		return
+	if tier > owned[slot]:
+		var cost: int = FittingCatalog.COST[slot][tier]
+		if player.inventory.wood < cost:
+			player.message = "Faltan %d piezas de cedro." % (cost - player.inventory.wood)
+			return
+		player.inventory.wood -= cost
+		owned[slot] = tier
+	equipped[slot] = tier
+	raft.apply_fittings([equipped, owned])
+	player.message = "%s instalado." % FittingCatalog.NAMES[slot][tier]
 
 func execute(id: int, command: String, cell: Vector2i) -> void:
 	if not avatars.has(id):
@@ -450,12 +542,28 @@ func execute(id: int, command: String, cell: Vector2i) -> void:
 	var player: Explorer = avatars[id]
 	player.message = ""
 	match command:
+		"fit":
+			fit(player, cell.x, cell.y)
+		"fire":
+			if raft.pilot != id:
+				player.message = "Toma el timón para usar el cañón."
+			elif raft.equipped.z == 0:
+				player.message = "Instala un cañón de bruma en el astillero."
+			elif naval_range.launch(raft.deck.global_transform, raft.equipped.z):
+				player.message = "Pulso de bruma lanzado."
+			else:
+				player.message = "El emisor está recargando."
 		"use":
 			var outcome := island.interact(player.position + Vector3.UP * .7)
+			if not outcome.is_empty():
+				player.model.gesture = .75
 			match outcome:
 				"wood":
 					player.inventory.wood += 3
 					player.message = "Recogiste 3 piezas de cedro."
+				"supplies":
+					player.inventory.wood += 10
+					player.message = "Recogiste 10 piezas de cedro del astillero."
 				"pearl":
 					player.inventory.pearl += 1
 					player.message = "Encontraste una perla de marea."
@@ -471,14 +579,15 @@ func execute(id: int, command: String, cell: Vector2i) -> void:
 				player.position = raft.deck.to_global(Vector3(1.65, .35, 0))
 			elif raft.pilot == 0 and player.position.distance_to(raft.deck.position) <= 4.0:
 				raft.pilot = id
-				player.position = raft.deck.to_global(Vector3(0, .15, 0))
+				player.position = raft.deck.to_global(Raft.HELM_STAND)
 		"anchor":
 			if raft.pilot == id:
 				raft.anchor = not raft.anchor
 		"add", "remove":
 			if absi(cell.x) > Raft.BOUND or absi(cell.y) > Raft.BOUND:
 				return
-			if not raft.anchor or player.position.distance_to(raft.deck.to_global(raft.local_cell(cell))) > 4.4:
+			var build_origin := raft.deck.global_position if raft.pilot == id else player.global_position
+			if not raft.anchor or build_origin.distance_to(raft.deck.to_global(raft.local_cell(cell))) > 4.4:
 				player.message = "Fondea la balsa y acércate a la pieza."
 				return
 			if command == "add" and player.inventory.wood > 0 and raft.can_install(cell):
@@ -495,6 +604,7 @@ func execute(id: int, command: String, cell: Vector2i) -> void:
 				var saved_world := world_state()
 				saved_world.pilot = 0
 				saved_world.anchor = true
+				saved_world.range.shot = null
 				var result := Slot.write({"seed": island.seed_value, "position": player.position,
 					"inventory": player.inventory, "world": saved_world})
 				player.message = "Bitácora guardada." if result == OK else "No se pudo guardar."
@@ -502,35 +612,51 @@ func execute(id: int, command: String, cell: Vector2i) -> void:
 func _process(delta: float) -> void:
 	if not is_instance_valid(stage) or dedicated or not avatars.has(multiplayer.get_unique_id()):
 		return
-	var day_phase := fmod(clock / 420.0 + .29, 1.0)
+	var day_phase := fmod(clock / 420.0 + .377, 1.0)
 	var daylight := smoothstep(-.14, .25, sin(day_phase * TAU))
 	sun.rotation_degrees.x = -sin(day_phase * TAU) * 65.0
-	sun.rotation_degrees.y = day_phase * 360.0 - 130.0
-	sun.light_energy = lerpf(.14, .89, daylight)
-	sun.light_color = Color("#738db4").lerp(Color("#fff0ce"), daylight)
+	sun.rotation_degrees.y = day_phase * 360.0 - 195.0
+	sun.light_energy = lerpf(.14, 1.17, daylight)
+	sun.light_color = Color("#738db4").lerp(Color("#ffd8a6"), daylight)
 	sky_material.set_shader_parameter("daylight", daylight)
 	sky_material.set_shader_parameter("wave_time", clock)
 	ocean.water_material.set_shader_parameter("daylight", daylight)
+	ocean.water_material.set_shader_parameter("sun_direction", sun.global_basis.z)
 	island.light_seabed(clock, daylight)
-	environment.ambient_light_energy = lerpf(.21, .53, daylight)
+	environment.ambient_light_energy = lerpf(.19, .36, daylight)
 	var id := multiplayer.get_unique_id()
 	var player: Explorer = avatars[id]
-	for avatar: Explorer in avatars.values():
-		var below := avatar.position.y + .8 < ocean.height_at(avatar.position)
-		avatar.model.rotation.x = lerpf(avatar.model.rotation.x, -.84 if below else 0.0, minf(1, delta * 5))
+	if yard_open:
+		refresh_yard(player)
+	for peer_id: int in avatars:
+		var avatar: Explorer = avatars[peer_id]
+		avatar.model.present(delta, avatar.position, ocean.height_at(avatar.position), raft.pilot == peer_id, avatar.rise, avatar.airborne)
+	var piloting := raft.pilot == id
+	var bow := -raft.deck.global_basis.z
 	var focus := player.position + Vector3.UP * (1.05 if player.position.y < -.85 else 1.30)
+	if piloting:
+		focus += bow*1.79
+		focus.y += .14
+	camera.fov = lerpf(camera.fov, 57.0 if piloting else (62.0 if player.position.y < -.85 else 66.0),
+		minf(delta * 3.0, 1.0))
 	var reverse := Vector3(0, -sin(pitch), cos(pitch)).rotated(Vector3.UP, yaw)
-	var desired := focus + reverse * (4.6 if player.position.y > -.6 else 2.8)
+	var desired := focus + reverse * (6.2 if piloting else (4.6 if player.position.y > -.6 else 2.8))
+	if piloting:
+		desired += Vector3.RIGHT.rotated(Vector3.UP, yaw) * 2.55 + Vector3.UP * .26
 	var ray := PhysicsRayQueryParameters3D.create(focus, desired)
 	ray.exclude = [player.get_rid()]
 	var obstacle := stage.get_world_3d().direct_space_state.intersect_ray(ray)
 	camera.position = desired if obstacle.is_empty() else obstacle.position.lerp(focus, .12)
 	if camera.position.distance_squared_to(focus) > .001:
 		camera.look_at(focus)
-	var underwater := camera.position.y < ocean.height_at(camera.position)
-	environment.fog_density = .061 if underwater else .0021
+	var eye := get_viewport().get_camera_3d().global_position
+	var underwater := eye.y < ocean.height_at(eye)
+	var depth := maxf(0.0, ocean.height_at(eye) - eye.y)
+	environment.fog_density = (Graphics.SUBMERGED_RANGE[graphics_profile] + depth * .0034) if underwater else .0021
 	environment.fog_sky_affect = 1.0 if underwater else .10
-	environment.fog_light_color = Color("#12547c") if underwater else Color("#9fc4c6")
+	environment.fog_light_color = Color("#31a4b1").lerp(Color("#173450"), clampf(depth / 14.0, 0, 1)) if underwater else Color("#a4d1d9")
+	ocean.show_wake(raft.deck.global_transform, raft.speed)
+	raft.animate_canvas(clock)
 	var cell := target_cell(player)
 	raft.ghost.visible = editor and player.position.distance_to(raft.deck.position) < 10.0
 	raft.ghost.position = raft.local_cell(cell) + Vector3.UP * .18
@@ -547,7 +673,7 @@ func _process(delta: float) -> void:
 	controls.hud.text = "%s  ·  %s %03d°  ·  Salud %d  ·  Aire %d\nCedro %d   Perlas %d   Sellos %d   ·   Prof. %.1f m" % [
 		mode, cardinal, int(heading), player.health, player.oxygen, player.inventory.wood,
 		player.inventory.pearl, player.inventory.relic, maxf(0, -player.position.y)]
-	var guide := "E usar  ·  F timón  ·  H ancla  ·  B astillero  ·  Q/R pieza  ·  F5 guardar"
+	var guide := "E usar  ·  F timón  ·  H ancla  ·  B/Q/R construir  ·  J astillero  ·  G bruma  ·  F5 guardar"
 	if controls.touch_enabled:
 		guide = "Arrastra a la derecha para mirar."
 	elif raft.pilot != id:

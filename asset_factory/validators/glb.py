@@ -21,7 +21,8 @@ def validate(path):
     assert gltf["scenes"] and gltf["meshes"], path
     for mesh in gltf["meshes"]:
         for part in mesh["primitives"]:
-            assert {"POSITION", "NORMAL", "TEXCOORD_0"} <= part["attributes"].keys(), mesh
+            required = {"POSITION"} if "-colonly" in mesh.get("name", "") else {"POSITION", "NORMAL", "TEXCOORD_0"}
+            assert required <= part["attributes"].keys(), mesh
             assert gltf["accessors"][part["indices"]]["count"] >= 3, mesh
     print(f"PASS {path.name}: {len(gltf['meshes'])} meshes")
 
