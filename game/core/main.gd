@@ -373,6 +373,7 @@ func snapshot(time: float, state: Dictionary, players: Dictionary) -> void:
 		player.health = data[3]
 		player.inventory = data[4]
 		player.message = data[5]
+		player.airborne = data[6] if data.size() > 6 else false
 	for id: int in avatars.keys():
 		if not players.has(id):
 			peer_left(id)
@@ -382,7 +383,7 @@ func send_snapshot() -> void:
 	for id: int in avatars:
 		var player: Explorer = avatars[id]
 		players[id] = [player.position, player.model.rotation.y, player.oxygen,
-			player.health, player.inventory, player.message]
+			player.health, player.inventory, player.message, player.airborne]
 	snapshot.rpc(clock, world_state(), players)
 
 func _physics_process(delta: float) -> void:
@@ -627,7 +628,7 @@ func _process(delta: float) -> void:
 		refresh_yard(player)
 	for peer_id: int in avatars:
 		var avatar: Explorer = avatars[peer_id]
-		avatar.model.present(delta, avatar.position, ocean.height_at(avatar.position), raft.pilot == peer_id, avatar.rise)
+		avatar.model.present(delta, avatar.position, ocean.height_at(avatar.position), raft.pilot == peer_id, avatar.rise, avatar.airborne)
 	var piloting := raft.pilot == id
 	var bow := -raft.deck.global_basis.z
 	var focus := player.position + Vector3.UP * (1.05 if player.position.y < -.85 else 1.30)
@@ -651,6 +652,7 @@ func _process(delta: float) -> void:
 	environment.fog_sky_affect = 1.0 if underwater else .10
 	environment.fog_light_color = Color("#31a4b1").lerp(Color("#173450"), clampf(depth / 14.0, 0, 1)) if underwater else Color("#a4d1d9")
 	ocean.show_wake(raft.deck.global_transform, raft.speed)
+	raft.animate_canvas(clock)
 	var cell := target_cell(player)
 	raft.ghost.visible = editor and player.position.distance_to(raft.deck.position) < 10.0
 	raft.ghost.position = raft.local_cell(cell) + Vector3.UP * .18

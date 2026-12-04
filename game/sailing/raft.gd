@@ -1,6 +1,8 @@
 extends Node3D
 
 const PLANK := preload("res://assets/models/naval/deck_live_r02.glb")
+const PROW := preload("res://assets/models/naval/prow_r02.glb")
+const CanvasWind := preload("res://sailing/canvas_wind.gdshader")
 const Catalog := preload("res://sailing/fitting_catalog.gd")
 const HULLS := [
 	preload("res://assets/models/naval/hull_edge_r02.glb"),
@@ -28,6 +30,9 @@ var hull_trim: Dictionary = {}
 var equipped := Vector3i.ZERO
 var owned := Vector3i.ZERO
 var rig: Node3D
+var prow: Node3D
+var prow_cell := Vector2i(99, 99)
+var canvas_finishes: Array[ShaderMaterial] = []
 var cannon: Node3D
 var deck := AnimatableBody3D.new()
 var pilot := 0
@@ -59,6 +64,38 @@ func rebuild_rig() -> void:
 		rig.queue_free()
 	rig = SAILS[equipped.x].instantiate() as Node3D
 	deck.add_child(rig)
+	canvas_finishes.clear()
+	for part: MeshInstance3D in rig.find_children("*", "MeshInstance3D", true, false):
+		for surface in part.mesh.get_surface_count():
+			var fabric := part.mesh.surface_get_material(surface) as StandardMaterial3D
+			if fabric == null or not ("Lona" in fabric.resource_name or "Paño" in fabric.resource_name):
+				continue
+			var variant := ShaderMaterial.new()
+			variant.shader = CanvasWind
+			variant.set_shader_parameter("weave", fabric.albedo_texture)
+			variant.set_shader_parameter("dye", fabric.albedo_color)
+			part.set_surface_override_material(surface, variant)
+			canvas_finishes.append(variant)
+
+func animate_canvas(time: float) -> void:
+	for cloth: ShaderMaterial in canvas_finishes:
+		cloth.set_shader_parameter("sea_time", time)
+		cloth.set_shader_parameter("gust", clampf(absf(speed) / 6.0, .17, 1.0))
+
+func update_prow() -> void:
+	var tip := KEEL
+	while modules.has(tip + Vector2i.UP):
+		tip += Vector2i.UP
+	if is_instance_valid(prow) and prow_cell == tip:
+		return
+	if is_instance_valid(prow):
+		deck.remove_child(prow)
+		prow.queue_free()
+	prow_cell = tip
+	prow = PROW.instantiate() as Node3D
+	deck.add_child(prow)
+	prow.position = local_cell(tip)
+
 
 func rebuild_cannon() -> void:
 	if is_instance_valid(cannon):
@@ -122,6 +159,7 @@ func install(cell: Vector2i) -> void:
 	deck.add_child(collision)
 	collision.position = model.position
 	modules[cell] = [model, collision]
+	update_prow()
 	update_trim(cell)
 	for direction: Vector2i in NEIGHBORS:
 		update_trim(cell + direction)
@@ -166,6 +204,7 @@ func remove(cell: Vector2i) -> bool:
 		deck.remove_child(node)
 		node.queue_free()
 	modules.erase(cell)
+	update_prow()
 	update_trim(cell)
 	for direction: Vector2i in NEIGHBORS:
 		update_trim(cell + direction)

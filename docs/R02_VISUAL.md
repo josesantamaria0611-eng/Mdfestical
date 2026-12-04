@@ -55,3 +55,9 @@ El visor guarda 16 imágenes de escenas Godot en `builds/revision-visual-r02/`: 
 ## Primera zona de personalización jugable
 
 El [Astillero de las Puertas de Ámbar](R02_ASTILLERO.md) concentra la revisión en la pasarela, la balsa y su campo de pruebas. Las tres familias de piezas tienen variantes visibles y efectos sobre el manejo de la embarcación.
+
+## Recorrido interno de R02
+
+La Cartógrafa usa un ciclo con fases diferenciadas de apoyo y vuelo del pie, cadencia ligada a la velocidad y salto ligado al estado físico. La proa decorativa sigue el extremo de la quilla al ampliar o retirar tablones. La tela de las tres velas ondea con una deformación visual independiente del movimiento del casco.
+
+`tools/visual-review.sh builds/recorrido-r02 --gameplay` captura una partida de revisión con la cámara del jugador y el HUD. Las posiciones de partida de cada toma se preparan mediante el guion. El retrato final usa una cámara de revisión dentro de la misma escena.

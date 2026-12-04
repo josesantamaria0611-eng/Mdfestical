@@ -11,6 +11,7 @@ const Lengths := {"balsa": 4.0, "velero": 9.8, "fragata": 16.4, "galeon": 21.6}
 var folder := ""
 var profile := 2
 var quick := false
+var gameplay := false
 var failures := 0
 var game: Node
 var view: Camera3D
@@ -26,6 +27,8 @@ func run() -> void:
 	for argument: String in OS.get_cmdline_user_args():
 		if argument.begins_with("--output="):
 			folder = argument.trim_prefix("--output=")
+		elif argument == "--gameplay":
+			gameplay = true
 		elif argument == "--quick":
 			quick = true
 		elif argument.begins_with("--profile="):
@@ -37,6 +40,12 @@ func run() -> void:
 	game = Main.instantiate()
 	root.add_child(game)
 	game.graphics_profile = profile
+	if gameplay:
+		await capture_frame("01-menu", .25)
+		game.start_world(41, {})
+		await playthrough()
+		quit(0 if failures == 0 else 1)
+		return
 	game.start_world(41, {})
 	game.controls.hide()
 	view = Camera3D.new()
@@ -102,6 +111,63 @@ func run() -> void:
 		print("CAPTURE ", folder.path_join("12-navegacion-jugable.png"))
 	Input.action_release("forward")
 	quit(0 if failures == 0 else 1)
+
+func playthrough() -> void:
+	var player: CharacterBody3D = game.avatars[1]
+	game.yaw = -.7
+	game.pitch = -.19
+	Input.action_press("forward")
+	await capture_frame("02-exploracion-costera", .36)
+	Input.action_release("forward")
+	player.position = Vector3(5, game.island.height(5,-3.55)+.05, -3.55)
+	game.yaw = 0.0
+	await capture_frame("03-santuario-terrestre", .30)
+	player.position = game.raft.deck.position + Vector3(-1.4,.18,1.65)
+	game.yaw = -1.34
+	game.action("editor")
+	await capture_frame("04-construccion-modular", .30)
+	game.action("editor")
+	player.inventory.wood = 18
+	for tier in [1,2]:
+		for slot in 3:
+			game.execute(1,"fit",Vector2i(slot,tier))
+	game.action("yard")
+	await capture_frame("05-astillero", .25)
+	game.action("yard")
+	game.execute(1,"helm",Vector2i.ZERO)
+	game.execute(1,"anchor",Vector2i.ZERO)
+	game.yaw = -PI*.5
+	Input.action_press("forward")
+	await capture_frame("06-navegacion", .95)
+	Input.action_release("forward")
+	game.execute(1,"helm",Vector2i.ZERO)
+	player.position = Vector3(38.0,-5.4,13.2)
+	game.yaw = -.42
+	game.pitch = -.09
+	await capture_frame("07-buceo-en-el-arrecife", .30)
+	player.position = Vector3(42,-7.9,5.4)
+	game.yaw = 0.
+	game.pitch = -.03
+	await capture_frame("08-santuario-sumergido", .27)
+	var portrait := Vector3(19.0, game.island.height(19.0, 1.2), 1.2)
+	player.position = portrait + Vector3.UP*.05
+	player.model.rotation.y = 0
+	game.controls.hide()
+	view = Camera3D.new()
+	game.stage.add_child(view)
+	view.make_current()
+	await shot("09-detalle-cartografa", portrait + Vector3(.31,1.54,-1.65),
+		portrait + Vector3.UP*1.23, 46.0)
+
+func capture_frame(label: String, hold: float) -> void:
+	await create_timer(hold).timeout
+	await RenderingServer.frame_post_draw
+	var image := root.get_texture().get_image()
+	var path := folder.path_join(label + ".png")
+	if image == null or image.save_png(path) != OK:
+		failures += 1
+	else:
+		print("CAPTURE ", path)
 
 func shot(label: String, eye: Vector3, target: Vector3, fov: float) -> void:
 	view.position = eye

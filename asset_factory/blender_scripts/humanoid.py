@@ -327,9 +327,9 @@ def globe(name, cx, cy, cz, rx, ry, rz, surface):
 for sign in (-1,1):
     globe("Oreja modelada",sign*.093,.015,1.634,.021,.018,.038,skin)
     globe("Concha de oreja",sign*.103,.003,1.636,.011,.011,.023,skin_shadow)
-    globe("Globo ocular",sign*.042,-.061,1.667,.020,.0176,.0114,eye)
-    globe("Iris",sign*.042,-.0779,1.668,.009,.003,.0077,iris)
-    globe("Pupila",sign*.042,-.0805,1.668,.0042,.0019,.0048,pupil)
+    globe("Globo ocular",sign*.042,-.060,1.667,.018,.0155,.0094,eye)
+    globe("Iris",sign*.042,-.0745,1.668,.0095,.003,.0077,iris)
+    globe("Pupila",sign*.042,-.0770,1.668,.0047,.0019,.0054,pupil)
     for lower in (False,True):
         points=[]
         for i in range(17):
@@ -346,28 +346,37 @@ mouth=[(((i/24-.5)*.059,-.095-.010*math.sin(math.pi*i/24),1.586+
 tube("Línea de labios",mouth,10,skin_shadow,constant("head"))
 
 # Scalp and swept strands are original geometry with individual silhouettes.
+def skull_section(height):
+    for start,end in zip(head_specs,head_specs[1:]):
+        if height <= end[0]:
+            blend = (height - start[0]) / (end[0] - start[0])
+            return Vector(start).lerp(Vector(end),blend)
+    return Vector(head_specs[-1])
+
+
 scalp=[]
-for row in range(27):
-    t=row/26
-    phi=math.pi*.52*(1-t)
+for row in range(34):
+    t=row/33
     for i in range(72):
         a=i*math.tau/72
-        line=1.698+.045*max(0.,-math.sin(a))-.055*max(0.,math.sin(a))
-        x=.106*math.sin(phi)*math.cos(a)
-        y=.024+.101*math.sin(phi)*math.sin(a)
-        z=line*(1-t)+1.811*t+.009*math.cos(a*3)*math.sin(phi)
-        scalp.append((x,y,z))
-scalp_faces=[(r*72+i,r*72+(i+1)%72,(r+1)*72+(i+1)%72,(r+1)*72+i) for r in range(26) for i in range(72)]
+        front=max(0.,-math.sin(a))
+        rear=max(0.,math.sin(a))
+        hairline=1.672+.062*front-.068*rear+.005*math.cos(a*4)
+        height=hairline+(1.795-hairline)*t
+        _,center,wide,deep=skull_section(height)
+        lift=.009+.006*math.sin(t*math.pi)
+        scalp.append(((wide+lift)*math.cos(a),center+(deep+lift)*math.sin(a),height+.013*t))
+scalp_faces=[(r*72+i,r*72+(i+1)%72,(r+1)*72+(i+1)%72,(r+1)*72+i) for r in range(33) for i in range(72)]
 model("Cabellera esculpida",scalp,scalp_faces,hair,constant("head"))
-for i in range(20):
-    x0=(i-9.5)*.0097
+for i in range(13):
+    x0=(i-6)*.014
     tips=[]
     for j in range(15):
         t=j/14
         x=x0*(1-.62*t)+.041*t-.026*math.sin(t*3.14159)
         y=-.058+.162*t
         z=1.752 + .072*math.sin(math.pi*t*.96)-abs(x0)*.29
-        tip=.001+.010*math.sin(math.pi*(.18+.81*t))
+        tip=.002+.015*math.sin(math.pi*(.19+.80*t))
         tips.append(((x,y,z),tip,tip*.68))
     tube("Mechón barrido",tips,10,hair_edge if i%6==0 else hair,constant("head"))
 
@@ -392,27 +401,63 @@ def around(bone, axis, angle):
     return rest.inverted() @ Quaternion(Vector(axis), angle) @ rest
 
 
+def aim_bone(bone, direction):
+    rest = bone.bone.matrix_local.to_quaternion()
+    parent_rest = bone.parent.bone.matrix_local.to_quaternion()
+    neutral = bone.parent.matrix.to_quaternion() @ parent_rest.inverted() @ rest
+    world = (neutral @ Vector((0,1,0))).rotation_difference(direction.normalized()) @ neutral
+    bone.rotation_quaternion = neutral.inverted() @ world
+
+
+def plant_leg(side, y, lift):
+    thigh = rig.pose.bones["thigh_"+side]
+    knee = rig.pose.bones["calf_"+side]
+    foot = rig.pose.bones["foot_"+side]
+    bpy.context.view_layer.update()
+    hip = thigh.head.copy()
+    goal = foot.bone.head_local.copy()
+    goal.y += y
+    goal.z += lift
+    reach = goal - hip
+    distance = max(.15, min(reach.length, thigh.length + knee.length - .002))
+    axis = reach.normalized()
+    bend = Vector((0,-1,0))
+    bend = (bend - axis * bend.dot(axis)).normalized()
+    along = (thigh.length**2 - knee.length**2 + distance**2) / (2 * distance)
+    joint = hip + axis * along + bend * math.sqrt(max(0., thigh.length**2-along**2))
+    aim_bone(thigh,joint-hip)
+    bpy.context.view_layer.update()
+    aim_bone(knee,hip+axis*distance-joint)
+    bpy.context.view_layer.update()
+    aim_bone(foot,foot.bone.tail_local-foot.bone.head_local)
+
+
 def animate(name, length, arm_amplitude=0, leg_amplitude=0, submerged=False, jump=False, helm=False, task=0):
     rig.animation_data.action = None
-    for sample in range(9):
-        p = sample/8
+    for sample in range(17):
+        p = sample/16
         phase = math.tau*p
         frame = 1+round(p*length)
         swing = math.sin(phase)
         for bone in rig.pose.bones:
             bone.rotation_mode = "QUATERNION"
             bone.rotation_quaternion = (1,0,0,0)
+        gait = name in ("walk", "run")
+        pelvis = rig.pose.bones["pelvis"]
+        lowering = -.069 if gait else -.023 if helm else 0.
+        bob = (.018 if name=="run" else .010)*math.cos(phase*2) if gait else .005*math.sin(phase)
+        pelvis.location = pelvis.bone.matrix_local.to_quaternion().inverted() @ Vector((.012*swing if gait else 0,0,lowering+bob))
         for side, direction in (("l",1),("r",-1)):
             arm = rig.pose.bones["upperarm_"+side]
             elbow = rig.pose.bones["lowerarm_"+side]
             thigh = rig.pose.bones["thigh_"+side]
             knee = rig.pose.bones["calf_"+side]
-            lift = .54 if submerged else .49
+            lift = .34 if submerged else .35 if helm else .43
             front = direction * swing * arm_amplitude
             if submerged:
                 front = .60 + direction*swing*.53
             if helm:
-                front = .81 + direction * .09 * swing
+                front = .66 + direction * .035 * swing
             if task and side == "r":
                 front = task * math.sin(math.pi*p)
             arm.rotation_quaternion = around(arm,(1,0,0), -front) @ around(arm,(0,1,0), direction*lift)
@@ -424,6 +469,16 @@ def animate(name, length, arm_amplitude=0, leg_amplitude=0, submerged=False, jum
                 finger.rotation_quaternion = around(finger,(0,0,1), direction*(.36 if helm else .23))
         spine = rig.pose.bones["spine_02"]
         spine.rotation_quaternion = around(spine,(0,0,1), .045*swing)
+        if gait:
+            stride, height = (.33,.16) if name=="run" else (.22,.083)
+            for offset, side in ((0.,"l"),(.5,"r")):
+                t=(p+offset)%1.0
+                if t < .60:
+                    plant_leg(side, stride*(2*t/.60-1), 0.)
+                else:
+                    u=(t-.60)/.40
+                    plant_leg(side, stride*math.cos(math.pi*u), height*math.sin(math.pi*u))
+        pelvis.keyframe_insert(data_path="location",frame=frame,group=pelvis.name)
         for bone in rig.pose.bones:
             bone.keyframe_insert(data_path="rotation_quaternion", frame=frame, group=bone.name)
     action = rig.animation_data.action

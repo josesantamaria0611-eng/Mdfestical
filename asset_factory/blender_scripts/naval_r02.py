@@ -518,3 +518,34 @@ for name, build in {
     reset()
     build()
     finish(name)
+
+# Cutwater fitted to the exposed forward end of the centerline.
+reset()
+for side in (-1,1):
+    for course in range(5):
+        keel=[]; lip=[]
+        for row in range(27):
+            t=row/26
+            lateral=.055+.91*(1-t)**.83
+            z=-.36+.117*course+.22*t*t
+            x=side*lateral*(.66+course*.075)
+            keel.append((x,.67+.79*t,z))
+            lip.append((x*(1.08+.02*t),.67+.79*t,z+.12))
+        if side<0:
+            keel,lip=lip,keel
+        strip("Roda de doble curvatura",keel,lip,[teak,oak,teak,paint,rail][course],.05)
+    tube("Cintón de la roda",[(side*(.05+.92*(1-i/26)**.83),.67+.81*i/26,
+        .21+.22*(i/26)**2) for i in range(27)],.029,bronze,10)
+    for n in range(5):
+        t=.11+n*.14
+        width=.05+.92*(1-t)**.83
+        tube("Espiga de latón",[(side*width,.67+.81*t,.13+.22*t*t),
+            (side*(width+.017),.67+.81*t,.13+.22*t*t)],.016,bronze,8)
+for beam_index in range(9):
+    y=.67+.77*beam_index/9
+    t=(y-.67)/.81
+    width=.055+.91*(1-t)**.83
+    strip("Cubierta de proa", [(-width,y,.215+.18*t*t),(-width*.95,y+.091,.216+.18*t*t)],
+          [(width,y,.215+.18*t*t),(width*.95,y+.091,.216+.18*t*t)],oak,.065)
+tube("Remate de proa",[(0,1.34,.33),(0,1.54,.48),(.016,1.57,.60),(0,1.48,.633)],.048,bronze,11)
+finish("prow_r02")

@@ -46,4 +46,10 @@ func run() -> void:
 		"shared raft seams omit visual hull trim")
 	verify(finish.remove(Vector2i.DOWN) and finish.hull_trim[Vector2i.ZERO].has(Vector2i.DOWN),
 		"removing a module restores the exposed hull trim")
+	verify(not finish.canvas_finishes.is_empty(), "live sail uses animated cloth material")
+	finish.install(Vector2i.UP)
+	verify(finish.prow_cell == Vector2i.UP and finish.prow.position == finish.local_cell(Vector2i.UP),
+		"custom bow follows the extended centerline")
+	verify(finish.remove(Vector2i.UP) and finish.prow_cell == Vector2i.ZERO,
+		"removing the forward module brings the bow back to the keel")
 	quit(1 if failed else 0)

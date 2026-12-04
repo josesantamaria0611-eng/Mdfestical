@@ -10,6 +10,7 @@ var rise := 0.0
 var message := ""
 var model: AvatarVisual
 var swimming := false
+var airborne := false
 
 func _ready() -> void:
 	floor_snap_length = .35
@@ -44,6 +45,7 @@ func travel(delta: float, water_level: float, spawn: Vector3) -> void:
 	else:
 		velocity.y -= 17.0 * delta
 	move_and_slide()
+	airborne = not swimming and not is_on_floor()
 	var submerged := position.y + 1.35 < water_level
 	oxygen = move_toward(oxygen, 0.0 if submerged else 100.0, delta * (3.5 if submerged else 30.0))
 	if oxygen <= 0:
