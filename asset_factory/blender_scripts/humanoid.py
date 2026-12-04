@@ -86,6 +86,10 @@ for direction, side in ((1,"l"),(-1,"r")):
     bone("calf_"+side,knee,ankle,"thigh_"+side)
     bone("foot_"+side,ankle,toe,"calf_"+side)
     bone("ball_"+side,toe,(direction*.141,-.228,.051),"foot_"+side)
+# Trenza baja: tres segmentos con movimiento secundario propio.
+braid_path=[(0,.104,1.712),(0,.142,1.600),(0,.152,1.478),(0,.146,1.352)]
+for n in range(3):
+    bone(f"hair_{n+1:02d}_braid",braid_path[n],braid_path[n+1],"head" if n==0 else f"hair_{n:02d}_braid")
 bpy.ops.object.mode_set(mode="OBJECT")
 
 
@@ -244,7 +248,7 @@ for side, sign in (("l",1),("r",-1)):
         ((sign*.457,-.047,.926),.036,.023),((sign*.461,-.046,.911),.031,.019)],28,skin,constant("hand_"+side))
     for key in ("index","middle","ring","pinky","thumb"):
         joints=finger_specs[key,side]
-        radius=.0085 if key!="thumb" else .011
+        radius=.0102 if key!="thumb" else .0122
         def linked(i,p,joints=joints,key=key,side=side):
             seg=min(3,i//16+1)
             return {f"{key}_{seg:02d}_{side}":1}
@@ -386,6 +390,62 @@ def consolidate_skin():
     bpy.context.object.name="Cartógrafa · geometría original"
 
 
+# Volumen del peinado: mechones laterales, flequillo barrido y trenza con lazo.
+def braid_weight(i,p):
+    t=max(0.,min(2.999,(braid_path[0][2]-p.z)/(braid_path[0][2]-braid_path[3][2])*3))
+    stage=int(t); delta=t-stage
+    names=["head"]+[f"hair_{n+1:02d}_braid" for n in range(3)]
+    if stage==0:
+        return {"head":(1-delta)*.6,names[1]:.4+.6*delta} if delta<1 else {names[1]:1}
+    return {names[stage]:1-delta,names[stage+1]:delta}
+
+
+def along(path,t):
+    t=max(0.,min(.9999,t))*(len(path)-1)
+    n=int(t)
+    return Vector(path[n]).lerp(Vector(path[n+1]),t-n)
+
+
+lobes=15
+for n in range(lobes):
+    t=(n+.5)/lobes
+    c=along(braid_path,.06+t*.94)
+    r=.034*(1-.55*t)+.006
+    side=(-1)**n
+    rows=[]
+    for i in range(13):
+        a=math.pi*i/12
+        rows.append(((c.x+side*r*.35,c.y+.004*side,c.z+r*1.05*math.cos(a)),(1,0,0),(0,1,0),
+                     max(.0006,r*math.sin(a)*1.05),max(.0006,r*.82*math.sin(a))))
+    rings("Trenza de cordel",rows,20,hair if n%3 else hair_edge,braid_weight)
+tube("Lazo de azafrán",[(( .036*math.cos(i*math.tau/16),.128+.030*math.sin(i*math.tau/16),1.646),.009,.009)
+     for i in range(17)],8,ochre,constant("head"))
+tube("Punta de la trenza",[(tuple(along(braid_path,.985)),.016,.014),((0,.144,1.318),.020,.017),((0,.140,1.292),.004,.004)],
+     12,hair_edge,braid_weight)
+def on_skull(a,height,off):
+    _,center,wide,deep=skull_section(height)
+    return Vector(((wide+off)*math.cos(a),center+(deep+off)*math.sin(a),height))
+
+
+# Flequillo con raya lateral: mechones que siguen la curvatura del cráneo hacia la sien.
+for n in range(8):
+    start=-math.pi/2-.16+n*.07
+    sign=1 if n>1 else -1
+    path=[]
+    for i in range(7):
+        t=i/6
+        a=start+sign*(.62+.12*n/8)*t
+        h=1.790-.058*t**1.2-.003*n
+        path.append((on_skull(a,h,.010+.006*math.sin(math.pi*t)),.0105*(1-.6*t)+.002,.0062*(1-.5*t)+.0015))
+    tube("Mechón de flequillo",path,8,hair_edge if n%3==1 else hair,constant("head"))
+# Mechones sueltos por delante de las orejas.
+for sign in (-1,1):
+    for k in range(3):
+        a=(0 if sign>0 else math.pi)+(-1 if sign>0 else 1)*(.50-.13*k)
+        path=[(on_skull(a,h,off),r,r*.75) for h,off,r in ((1.752,.013,.011),(1.712,.012,.009),(1.672,.009,.007),(1.638,.006,.003))]
+        tube("Mechón sobre la sien",path,8,hair_edge if k==1 else hair,constant("head"))
+
+
 consolidate_skin()
 # Keep the original R02 clip contract while posing the authored skeleton.
 def around(bone, axis, angle):
@@ -430,82 +490,124 @@ def reach_hand(side, goal):
                Vector(goal), Vector((sign*.35,.15,-1)))
 
 
-def stroke(p):
-    # Reach, catch, sweep and recovery in body coordinates.
-    keys=((0.,.075,-.055,1.87),(.19,.25,-.12,1.76),(.40,.45,-.235,1.42),
-          (.62,.28,-.34,1.13),(.78,.095,-.32,1.39),(1.,.075,-.055,1.87))
-    for a,b in zip(keys,keys[1:]):
+# --- Locomoción R02b -------------------------------------------------------
+# Cada clip se genera fotograma a fotograma desde un modelo de apoyo: el tobillo
+# sigue una huella fija en el suelo durante el apoyo (sin deslizamiento a la
+# velocidad nominal), el pie rueda talón → planta → metatarso, la pelvis carga el
+# peso sobre la pierna de apoyo y el tronco contrarrota con los brazos.
+PB = rig.pose.bones
+HEEL_CONTACT = (.085, .018)
+BALL_CONTACT = (-.17, .018)
+FINGERS = ("index", "middle", "ring", "pinky")
+
+
+def smooth(t):
+    t = max(0., min(1., t))
+    return t*t*(3-2*t)
+
+
+def keyed(table, p):
+    """Interpolación suave entre filas (fase, valores...)."""
+    for a, b in zip(table, table[1:]):
         if p <= b[0]:
-            t=(p-a[0])/(b[0]-a[0])
-            t=t*t*(3-2*t)
-            return Vector(a[1:]).lerp(Vector(b[1:]),t)
-    return Vector(keys[-1][1:])
+            t = smooth((p-a[0])/max(1e-6, b[0]-a[0]))
+            return [x+(y-x)*t for x, y in zip(a[1:], b[1:])]
+    return list(table[-1][1:])
 
 
-def animate(name, length, arm_amplitude=0, leg_amplitude=0, submerged=False, jump=False, helm=False, task=0):
+def bump(p, center, width):
+    d = min(abs(p-center), 1-abs(p-center))
+    return math.exp(-(d/width)**2)
+
+
+def turn(name, axis, angle):
+    bone = PB[name]
+    bone.rotation_quaternion = around(bone, axis, angle) @ bone.rotation_quaternion
+
+
+def reset_pose():
+    for bone in PB:
+        bone.rotation_mode = "QUATERNION"
+        bone.rotation_quaternion = (1, 0, 0, 0)
+        bone.location = (0, 0, 0)
+
+
+def place_pelvis(offset, yaw=0., roll=0., tilt=0.):
+    pelvis = PB["pelvis"]
+    pelvis.location = pelvis.bone.matrix_local.to_quaternion().inverted() @ Vector(offset)
+    turn("pelvis", (1, 0, 0), tilt)
+    turn("pelvis", (0, 1, 0), roll)
+    turn("pelvis", (0, 0, 1), yaw)
+
+
+def torso(yaw=0., roll=0., lean=0., breath=0.):
+    """Contrarrotación del tronco; la cabeza conserva la mirada al frente."""
+    turn("spine_01", (1, 0, 0), lean*.45)
+    turn("spine_02", (1, 0, 0), lean*.35+breath*.4)
+    turn("spine_03", (1, 0, 0), lean*.2+breath)
+    turn("spine_01", (0, 1, 0), -roll*.6)
+    turn("spine_01", (0, 0, 1), -yaw*.55)
+    turn("spine_02", (0, 0, 1), -yaw*.5)
+    turn("spine_03", (0, 0, 1), -yaw*.35)
+    turn("neck_01", (0, 0, 1), yaw*.2)
+    turn("head", (0, 0, 1), yaw*.2)
+    turn("neck_01", (1, 0, 0), -lean*.45)
+    turn("head", (1, 0, 0), -lean*.35-breath*.5)
+
+
+def plant_foot(side, g, lift=0., pitch=0., spread=0., toe=0.):
+    """Coloca el tobillo para que el talón (pitch<0) o el metatarso (pitch>0) quede fijo."""
+    sign = 1 if side == "l" else -1
+    foot = PB["foot_"+side]
+    ankle = foot.bone.head_local.copy()
+    contact = HEEL_CONTACT if pitch < 0 else BALL_CONTACT
+    pivot = Vector((ankle.x, contact[0], contact[1]))
+    roll = Quaternion(Vector((1, 0, 0)), pitch)
+    goal = pivot + roll @ (ankle-pivot) + Vector((sign*spread, g, lift))
+    reach_pair(PB["thigh_"+side], PB["calf_"+side], goal, Vector((sign*.10, -1, 0)))
+    aim_bone(foot, roll @ (foot.bone.tail_local-foot.bone.head_local))
+    ball = PB["ball_"+side]
+    ball.rotation_quaternion = around(ball, (1, 0, 0), -max(0., pitch)*.85+toe)
+
+
+def swing_arm(side, front, lift, elbow, twist=0.):
+    sign = 1 if side == "l" else -1
+    turn("upperarm_"+side, (0, 1, 0), sign*lift)
+    turn("upperarm_"+side, (1, 0, 0), -front)
+    turn("upperarm_"+side, (0, 0, 1), sign*twist)
+    turn("lowerarm_"+side, (1, 0, 0), -elbow)
+
+
+def hands(curl=.32, thumb=.25, wrist=0.):
+    """Mano relajada: los dedos flexionan hacia la palma, más el meñique que el índice."""
+    for side, sign in (("l", 1), ("r", -1)):
+        axis = (0, -sign*.95, sign*.18)
+        for n, stem in enumerate(FINGERS):
+            for seg, gain in ((1, .75), (2, 1.15), (3, .85)):
+                turn(f"{stem}_{seg:02d}_{side}", axis, curl*gain*(1+.13*n))
+        for seg in (1, 2, 3):
+            turn(f"thumb_{seg:02d}_{side}", (0, 0, 1), -sign*thumb*(.5 if seg == 1 else .8))
+        turn("hand_"+side, (1, 0, 0), wrist)
+
+
+def braid(swing=0., sway=0., bounce=0., lag=.7):
+    """Trenza con retraso de fase entre segmentos."""
+    for n in range(3):
+        turn(f"hair_{n+1:02d}_braid", (1, 0, 0), swing*(.6+.3*n)+bounce*math.sin(-lag*n))
+        turn(f"hair_{n+1:02d}_braid", (0, 1, 0), sway*(.5+.35*n))
+
+
+def begin():
     rig.animation_data.action = None
-    for sample in range(17):
-        p = sample/16
-        phase = math.tau*p
-        frame = 1+round(p*length)
-        swing = math.sin(phase)
-        for bone in rig.pose.bones:
-            bone.rotation_mode = "QUATERNION"
-            bone.rotation_quaternion = (1,0,0,0)
-        gait = name in ("walk", "run")
-        pelvis = rig.pose.bones["pelvis"]
-        lowering = -.069 if gait else -.023 if helm else 0.
-        bob = (.018 if name=="run" else .010)*math.cos(phase*2) if gait else .005*math.sin(phase)
-        pelvis.location = pelvis.bone.matrix_local.to_quaternion().inverted() @ Vector((.012*swing if gait else 0,0,lowering+bob))
-        for side, direction in (("l",1),("r",-1)):
-            arm = rig.pose.bones["upperarm_"+side]
-            elbow = rig.pose.bones["lowerarm_"+side]
-            thigh = rig.pose.bones["thigh_"+side]
-            knee = rig.pose.bones["calf_"+side]
-            lift = .34 if submerged else .35 if helm else .43
-            front = direction * swing * arm_amplitude
-            if submerged:
-                front = .60 + direction*swing*.53
-            if helm:
-                front = .66 + direction * .035 * swing
-            if task and side == "r":
-                front = task * math.sin(math.pi*p)
-            arm.rotation_quaternion = around(arm,(1,0,0), -front) @ around(arm,(0,1,0), direction*lift)
-            elbow.rotation_quaternion = around(elbow,(1,0,0), -.22-abs(front)*.32)
-            thigh.rotation_quaternion = around(thigh,(1,0,0), direction * swing * leg_amplitude - (.25 if jump else 0))
-            knee.rotation_quaternion = around(knee,(1,0,0), max(0., direction*swing)*leg_amplitude*.85 + (.38 if jump else 0))
-            for stem in ("index", "middle", "ring", "pinky"):
-                finger = rig.pose.bones[stem+"_02_"+side]
-                finger.rotation_quaternion = around(finger,(0,0,1), direction*(.36 if helm else .23))
-        spine = rig.pose.bones["spine_02"]
-        spine.rotation_quaternion = around(spine,(0,0,1), .045*swing)
-        if gait:
-            stride, height = (.30,.143) if name=="run" else (.20,.074)
-            for offset, side in ((0.,"l"),(.5,"r")):
-                t=(p+offset)%1.0
-                stance = .51 if name=="run" else .63
-                if t < stance:
-                    plant_leg(side, stride*(2*t/stance-1), 0., .19*math.sin(math.pi*t/stance)*t/stance)
-                else:
-                    u=(t-stance)/(1-stance)
-                    plant_leg(side, stride*math.cos(math.pi*u), height*math.sin(math.pi*u), -.27*math.sin(math.pi*u))
-        if submerged:
-            for side, sign in (("l",1),("r",-1)):
-                path = stroke((p+(0.09 if sign<0 else 0.0))%1.)
-                reach_hand(side,(sign*path.x,path.y,path.z))
-                thigh = rig.pose.bones["thigh_"+side]
-                knee = rig.pose.bones["calf_"+side]
-                foot = rig.pose.bones["foot_"+side]
-                kick = math.sin(phase*2)*sign
-                thigh.rotation_quaternion=around(thigh,(1,0,0),.16*kick)
-                knee.rotation_quaternion=around(knee,(1,0,0),.12+.15*max(0,kick))
-                foot.rotation_quaternion=around(foot,(1,0,0),.32)
-        if helm:
-            for side, sign in (("l",1),("r",-1)):
-                reach_hand(side,(sign*.207,-.49,1.15+.009*swing))
-        pelvis.keyframe_insert(data_path="location",frame=frame,group=pelvis.name)
-        for bone in rig.pose.bones:
-            bone.keyframe_insert(data_path="rotation_quaternion", frame=frame, group=bone.name)
+
+
+def key(frame):
+    for bone in PB:
+        bone.keyframe_insert(data_path="rotation_quaternion", frame=frame, group=bone.name)
+    PB["pelvis"].keyframe_insert(data_path="location", frame=frame, group="pelvis")
+
+
+def finish(name):
     action = rig.animation_data.action
     action.name = name
     track = rig.animation_data.nla_tracks.new()
@@ -515,17 +617,264 @@ def animate(name, length, arm_amplitude=0, leg_amplitude=0, submerged=False, jum
     rig.animation_data.action = None
 
 
+# Velocidad nominal (m/s) = (back-front)/(stance·frames/30). avatar_visual.gd usa los mismos valores.
+GAITS = {
+    "walk": dict(frames=29, stance=.60, front=-.27, back=.38, heel=-.28, toeoff=.55, rise=.55, lift=.115,
+                 drop=.045, bounce=.016, sway=.026, yaw=.11, roll=.05, lean=.05, arm=.30, lift_arm=.42,
+                 elbow=.26, curl=.30, run=False),
+    "jog": dict(frames=23, stance=.40, front=-.26, back=.42, heel=-.16, toeoff=.62, rise=.45, lift=.21,
+                drop=.065, bounce=.024, sway=.018, yaw=.13, roll=.04, lean=.11, arm=.46, lift_arm=.36,
+                elbow=1.15, curl=.55, run=True),
+    "run": dict(frames=20, stance=.27, front=-.30, back=.56, heel=-.10, toeoff=.72, rise=.38, lift=.31,
+                drop=.075, bounce=.030, sway=.012, yaw=.15, roll=.035, lean=.18, arm=.68, lift_arm=.30,
+                elbow=1.42, curl=.78, run=True),
+}
+
+
+def gait_foot(s, t):
+    """Huella de un pie en la fase local t (0 = contacto del talón)."""
+    if t < s["stance"]:
+        u = t/s["stance"]
+        g = s["front"]+(s["back"]-s["front"])*u
+        pitch = s["heel"]*(1-smooth(u/.2))
+        if u > s["rise"]:
+            pitch = s["toeoff"]*smooth((u-s["rise"])/(1-s["rise"]))**1.4
+        return g, 0., pitch
+    u = (t-s["stance"])/(1-s["stance"])
+    g = s["back"]+(s["front"]-s["back"])*smooth(u)
+    lift = s["lift"]*math.sin(math.pi*u**(.72 if s["run"] else .85))
+    pitch = s["toeoff"]+(s["heel"]-.06-s["toeoff"])*smooth(u/.55)
+    return g, lift, pitch
+
+
+def animate_gait(name):
+    s = GAITS[name]
+    begin()
+    mid = s["stance"]/2
+    for k in range(s["frames"]+1):
+        p = k/s["frames"]
+        reset_pose()
+        double = math.cos(4*math.pi*(p-mid))
+        height = -s["drop"]+(-1 if s["run"] else 1)*s["bounce"]*double
+        lateral = s["sway"]*math.cos(2*math.pi*(p-mid))
+        yaw = -s["yaw"]*math.cos(2*math.pi*p)
+        roll = -s["roll"]*math.cos(2*math.pi*(p-mid))
+        place_pelvis((lateral, 0, height), yaw, roll, s["lean"]*.25)
+        torso(yaw*1.2, roll, s["lean"], .01*double)
+        for side, offset in (("l", 0.), ("r", .5)):
+            g, lift, pitch = gait_foot(s, (p+offset) % 1.)
+            plant_foot(side, g, lift, pitch, .012)
+            sign = 1 if side == "l" else -1
+            front = -sign*0+(-1 if side == "l" else 1)*s["arm"]*math.cos(2*math.pi*p)
+            elbow = s["elbow"]+(.22 if not s["run"] else .30)*max(0., front)
+            swing_arm(side, front, s["lift_arm"], elbow, .08 if s["run"] else 0.)
+        hands(s["curl"], .3+s["curl"]*.3)
+        braid(.08+s["lean"]*.6, lateral*-2.4, .07*math.sin(4*math.pi*(p-mid)))
+        key(1+k)
+    finish(name)
+
+
+def animate_idle(frames=72):
+    begin()
+    for k in range(frames+1):
+        p = k/frames
+        reset_pose()
+        shift = math.sin(2*math.pi*p)
+        breath = math.sin(4*math.pi*p)
+        place_pelvis((.013*shift, 0, -.012+.003*breath), .03*shift, -.022*shift)
+        torso(.02*shift, -.022*shift, .02, .012*breath)
+        turn("head", (0, 0, 1), .06*math.sin(2*math.pi*p+1.2))
+        plant_foot("l", -.035, 0, 0, .03)
+        plant_foot("r", .045, 0, 0, .035)
+        for side in ("l", "r"):
+            swing_arm(side, .05+.012*breath, .45, .24+.02*breath)
+        hands(.48, .3)
+        braid(.04, .03*shift, .02*breath)
+        key(1+k)
+    finish("idle")
+
+
+SWIM_HANDS = [(0, .09, -.06, 1.87), (.14, .31, -.10, 1.80), (.27, .30, -.27, 1.56), (.36, .07, -.30, 1.42),
+              (.50, .07, -.20, 1.64), (.62, .09, -.06, 1.87), (1., .09, -.06, 1.87)]
+# fase, flexión de cadera, abducción, rodilla, empeine
+SWIM_LEGS = [(0, 0., 0., .10, 1.15), (.34, 0., .02, .12, 1.10), (.50, -.55, .30, 1.75, -.25),
+             (.60, -.30, .44, .90, -.35), (.70, -.02, .10, .15, .90), (.80, 0., 0., .08, 1.15),
+             (1., 0., 0., .10, 1.15)]
+
+
+def legs_from(table, p, mirror_phase=0.):
+    for side, sign in (("l", 1), ("r", -1)):
+        flex, abduct, knee, point = keyed(table, (p+(mirror_phase if sign < 0 else 0)) % 1.)
+        turn("thigh_"+side, (0, 1, 0), -sign*abduct)
+        turn("thigh_"+side, (1, 0, 0), flex)
+        turn("calf_"+side, (1, 0, 0), knee)
+        turn("foot_"+side, (1, 0, 0), point)
+
+
+def animate_breaststroke(name, frames):
+    """Braza subacuática: tracción, recobro, patada de rana y deslizamiento."""
+    begin()
+    for k in range(frames+1):
+        p = k/frames
+        reset_pose()
+        surge = bump(p, .62, .10)
+        place_pelvis((0, 0, 0), 0, 0, -.06*surge)
+        torso(0, 0, .05*bump(p, .3, .1)-.04*surge, 0)
+        turn("neck_01", (1, 0, 0), -.22)
+        turn("head", (1, 0, 0), -.20-.10*bump(p, .3, .12))
+        legs_from(SWIM_LEGS, p)
+        for side, sign in (("l", 1), ("r", -1)):
+            x, y, z = keyed(SWIM_HANDS, p)
+            reach_pair(PB["upperarm_"+side], PB["lowerarm_"+side], Vector((sign*x, y, z)),
+                       Vector((sign*.6, .5, -.3)))
+        hands(.12+.12*bump(p, .28, .1), .2, -.15*bump(p, .3, .12))
+        braid(.0, .05*math.sin(2*math.pi*p), .12*math.sin(2*math.pi*p-1.4))
+        key(1+k)
+    finish(name)
+
+
+CRAWL_HANDS = [(0, .13, -.08, 1.86), (.18, .14, -.26, 1.70), (.36, .12, -.31, 1.38), (.50, .16, -.18, 1.05),
+               (.60, .25, .06, 1.12), (.75, .30, .17, 1.46), (.90, .20, .06, 1.78), (1., .13, -.08, 1.86)]
+
+
+def animate_crawl(frames=34):
+    """Crol de superficie con rotación del cuerpo, patada alterna y respiración lateral."""
+    begin()
+    for k in range(frames+1):
+        p = k/frames
+        reset_pose()
+        roll = .42*math.sin(2*math.pi*(p-.30))
+        turn("pelvis", (0, 0, 1), roll*.55)
+        turn("spine_02", (0, 0, 1), roll*.25)
+        turn("spine_03", (0, 0, 1), roll*.2)
+        breathe = bump(p, .62, .11)
+        turn("neck_01", (1, 0, 0), -.12)
+        turn("neck_01", (0, 0, 1), -roll*.6+.55*breathe)
+        turn("head", (0, 0, 1), .45*breathe)
+        for side, sign in (("l", 1), ("r", -1)):
+            kick = math.sin(2*math.pi*(3*p+(0 if sign > 0 else .5)))
+            turn("thigh_"+side, (1, 0, 0), .26*kick)
+            turn("calf_"+side, (1, 0, 0), .18+.22*max(0., math.sin(2*math.pi*(3*p+(0 if sign > 0 else .5))+1.1)))
+            turn("foot_"+side, (1, 0, 0), 1.05)
+            x, y, z = keyed(CRAWL_HANDS, (p+(0 if sign > 0 else .5)) % 1.)
+            reach_pair(PB["upperarm_"+side], PB["lowerarm_"+side], Vector((sign*x, y, z)),
+                       Vector((sign*.55, .8, -.2)))
+        hands(.18, .2)
+        braid(0., roll*.4, .06*math.sin(6*math.pi*p))
+        key(1+k)
+    finish("crawl")
+
+
+def animate_tread(frames=40):
+    """Flotación vertical: remada horizontal de manos y patada de batidora."""
+    begin()
+    for k in range(frames+1):
+        p = k/frames
+        reset_pose()
+        scull = math.sin(2*math.pi*p)
+        place_pelvis((0, 0, .02*math.sin(4*math.pi*p)), 0, 0, -.08)
+        torso(0, 0, .06, .01*scull)
+        for side, sign in (("l", 1), ("r", -1)):
+            phase = 2*math.pi*p+(0 if sign > 0 else math.pi)
+            turn("thigh_"+side, (0, 1, 0), -sign*.28)
+            turn("thigh_"+side, (1, 0, 0), -.62+.16*math.sin(phase))
+            turn("calf_"+side, (1, 0, 0), 1.35+.28*math.cos(phase))
+            turn("foot_"+side, (1, 0, 0), -.15)
+            reach_pair(PB["upperarm_"+side], PB["lowerarm_"+side],
+                       Vector((sign*(.27+.09*scull), -.30, 1.14+.02*math.cos(2*math.pi*p))), Vector((sign*1, .2, -.4)))
+        hands(.15, .2, .25*scull)
+        braid(-.15, .04*scull, .05*math.sin(2*math.pi*p))
+        key(1+k)
+    finish("tread")
+
+
+def animate_helm(frames=58):
+    """Puesto de timón: base abierta, cuerpo adelantado y manos en el aro a las 10 y las 2."""
+    begin()
+    for k in range(frames+1):
+        p = k/frames
+        reset_pose()
+        sea = math.sin(2*math.pi*p)
+        place_pelvis((.018*sea, -.10, -.04+.006*math.sin(4*math.pi*p)), .02*sea, -.025*sea, .05)
+        torso(.02*sea, -.025*sea, .13, .008*math.sin(4*math.pi*p))
+        plant_foot("l", -.22, 0, 0, .07)
+        plant_foot("r", .02, 0, 0, .08)
+        for side, sign in (("l", 1), ("r", -1)):
+            reach_pair(PB["upperarm_"+side], PB["lowerarm_"+side],
+                       Vector((sign*.228, -.455, 1.252+.008*sea*sign)), Vector((sign*.7, .1, -1)))
+        hands(1.05, .55)
+        braid(.05, .03*sea, 0)
+        key(1+k)
+    finish("helm")
+
+
+JUMP = [(0, -.05, .05, .12, .80, -.30, .30), (.35, .02, -.55, 1.10, .45, .85, .70),
+        (.70, .0, -.45, .85, .20, .55, .50), (1., -.02, -.30, .45, -.05, .35, .35)]
+
+
+def animate_jump(frames=25):
+    begin()
+    for k in range(frames+1):
+        p = k/frames
+        reset_pose()
+        z, flex, knee, point, arm, elbow = keyed(JUMP, p)
+        place_pelvis((0, 0, z), 0, 0, .05)
+        torso(0, 0, .08, 0)
+        for side, sign in (("l", 1), ("r", -1)):
+            turn("thigh_"+side, (1, 0, 0), flex*(1 if sign > 0 else .8))
+            turn("calf_"+side, (1, 0, 0), knee*(1 if sign > 0 else .85))
+            turn("foot_"+side, (1, 0, 0), point)
+            swing_arm(side, arm, .30, elbow)
+        hands(.4, .3)
+        braid(-.25*bump(p, .3, .2)+.15*bump(p, .9, .2), 0, 0)
+        key(1+k)
+    finish("jump")
+
+
+def animate_task(name, frames, reach, climb=False):
+    """Gestos de uso, combate y escalada sobre la misma base de apoyo."""
+    begin()
+    for k in range(frames+1):
+        p = k/frames
+        reset_pose()
+        effort = math.sin(math.pi*p)
+        if climb:
+            swing = math.sin(2*math.pi*p)
+            place_pelvis((.02*swing, -.06, -.04), 0, 0, .1)
+            torso(.04*swing, 0, .22, 0)
+            for side, sign in (("l", 1), ("r", -1)):
+                s = sign*swing
+                swing_arm(side, 2.3+.45*s, .2, .5-.3*s)
+                turn("thigh_"+side, (1, 0, 0), -.55-.35*s)
+                turn("calf_"+side, (1, 0, 0), .9+.35*s)
+            hands(.9, .5)
+        else:
+            place_pelvis((0, 0, -.03-.05*effort), -.12*effort, 0, .06*effort)
+            torso(-.15*effort, 0, .18*effort, 0)
+            plant_foot("l", -.12, 0, 0, .05)
+            plant_foot("r", .10, 0, 0, .06)
+            swing_arm("l", .10, .42, .35)
+            swing_arm("r", reach*effort, .32, .25+.5*(1-effort))
+            hands(.35+.4*effort, .3)
+        braid(.06, 0, .04*math.sin(2*math.pi*p))
+        key(1+k)
+    finish(name)
+
+
 rig.animation_data_create()
 bpy.context.scene.render.fps = 30
-for name, length, arm, leg in (("idle",72,.025,0),("walk",32,.37,.58),("run",23,.65,.89)):
-    animate(name,length,arm,leg)
-animate("jump",25,.21,.18,jump=True)
-animate("swim",36,.66,.29,submerged=True)
-animate("dive",26,.45,.21,submerged=True)
-animate("helm",58,helm=True)
-animate("interact",32,task=.95)
-animate("climb",36,.99,.61)
-animate("combat",28,task=1.34)
+animate_idle()
+for gait in ("walk", "jog", "run"):
+    animate_gait(gait)
+animate_jump()
+animate_breaststroke("swim", 40)
+animate_breaststroke("dive", 32)
+animate_crawl()
+animate_tread()
+animate_helm()
+animate_task("interact", 32, .95)
+animate_task("climb", 36, 0, climb=True)
+animate_task("combat", 28, 1.34)
 for track in rig.animation_data.nla_tracks:
     track.mute = False
 bpy.context.scene.frame_set(1)

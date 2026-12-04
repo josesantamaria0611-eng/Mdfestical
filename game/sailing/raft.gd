@@ -11,6 +11,18 @@ const HULLS := [
 	preload("res://assets/models/naval/fitting_hull_1.glb"),
 	preload("res://assets/models/naval/fitting_hull_2.glb"),
 ]
+## Prolongación recta (hacia e+ y e-) y codillo de esquina de cada familia de casco.
+const HULL_JOINS := [
+	[preload("res://assets/models/naval/hull_edge_r02_run_a.glb"),
+		preload("res://assets/models/naval/hull_edge_r02_run_b.glb"),
+		preload("res://assets/models/naval/hull_edge_r02_corner.glb")],
+	[preload("res://assets/models/naval/fitting_hull_1_run_a.glb"),
+		preload("res://assets/models/naval/fitting_hull_1_run_b.glb"),
+		preload("res://assets/models/naval/fitting_hull_1_corner.glb")],
+	[preload("res://assets/models/naval/fitting_hull_2_run_a.glb"),
+		preload("res://assets/models/naval/fitting_hull_2_run_b.glb"),
+		preload("res://assets/models/naval/fitting_hull_2_corner.glb")],
+]
 const SAILS := [
 	preload("res://assets/models/naval/rig_live_r02.glb"),
 	preload("res://assets/models/naval/fitting_sail_1.glb"),
@@ -30,6 +42,8 @@ const BOUND := 4
 const NEIGHBORS := [Vector2i.LEFT, Vector2i.RIGHT, Vector2i.UP, Vector2i.DOWN]
 var modules: Dictionary = {}
 var hull_trim: Dictionary = {}
+## Piezas de unión por celda: prolongaciones y codillos que cierran el casco sin costuras.
+var hull_joins: Dictionary = {}
 var equipped := Vector3i.ZERO
 var owned := Vector3i.ZERO
 var rig: Node3D
@@ -53,6 +67,7 @@ func _ready() -> void:
 	deck.add_child(pedestal)
 	pedestal.position.z = HELM_STAND.z
 	wheel = WHEEL.instantiate()
+	wheel.add_to_group(&"helm_wheel")
 	deck.add_child(wheel)
 	wheel.position = Vector3(0, 1.30, HELM_STAND.z - .49)
 	rebuild_rig()
@@ -124,6 +139,8 @@ func rebuild_hull() -> void:
 			deck.remove_child(side)
 			side.queue_free()
 	hull_trim.clear()
+	for cell: Vector2i in hull_joins.keys():
+		clear_joins(cell)
 	for cell: Vector2i in modules:
 		update_trim(cell)
 
@@ -197,6 +214,38 @@ func update_trim(cell: Vector2i) -> void:
 			edges.erase(direction)
 	if edges.is_empty() and not modules.has(cell):
 		hull_trim.erase(cell)
+	update_joins(cell)
+
+func clear_joins(cell: Vector2i) -> void:
+	for piece: Node3D in hull_joins.get(cell, []):
+		deck.remove_child(piece)
+		piece.queue_free()
+	hull_joins.erase(cell)
+
+## Para cada borde expuesto d, sus extremos miran a e+ = (d.y, -d.x) y e- = -e+.
+## Si hay módulo en esa dirección la traca sigue recta hasta el límite de la celda;
+## si no, la esquina es convexa y la cierra un codillo (cada esquina la crea un solo borde).
+func update_joins(cell: Vector2i) -> void:
+	clear_joins(cell)
+	if not modules.has(cell):
+		return
+	var pieces: Array[Node3D] = []
+	var family: Array = HULL_JOINS[equipped.y]
+	for direction: Vector2i in NEIGHBORS:
+		if modules.has(cell + direction):
+			continue
+		var ahead := Vector2i(direction.y, -direction.x)
+		var parts: Array[PackedScene] = []
+		parts.append(family[0] if modules.has(cell + ahead) else family[2])
+		if modules.has(cell - ahead):
+			parts.append(family[1])
+		for scene: PackedScene in parts:
+			var piece := scene.instantiate() as Node3D
+			deck.add_child(piece)
+			piece.position = local_cell(cell)
+			piece.rotation.y = atan2(-direction.y, direction.x)
+			pieces.append(piece)
+	hull_joins[cell] = pieces
 
 func remove(cell: Vector2i) -> bool:
 	if cell == KEEL or not modules.has(cell):

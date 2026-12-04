@@ -350,9 +350,9 @@ for index in range(8):
     lower=[];upper=[]
     for row in range(22):
         t=row/21
-        y=(t-.5)*1.91
+        y=(t-.5)*1.992
         wriggle=.010*math.sin(t*8+index*1.4)
-        curl=.032*(abs(2*t-1)**3)+.011*math.sin(t*8.1+index)
+        curl=.006*math.sin(t*8.1+index)
         width=.112*(.88+.12*math.sin(math.pi*t))
         lower.append((x-width+wriggle,y,.12+curl))
         upper.append((x+width+wriggle,y,.12+curl-.004))
@@ -367,32 +367,74 @@ finish("deck_live_r02")
 
 bpy.ops.object.select_all(action="SELECT")
 bpy.ops.object.delete(use_global=False)
-for course in range(4):
-    outer=[];inner=[]
-    for j in range(29):
-        t=j/28
-        extremity=abs(2*t-1)
-        y=(t-.5)*1.96
-        z=-.422+course*.126+.049*extremity**3.2
-        x=.683+.094*course+.083*math.sin(math.pi*t)
-        outer.append((x,y,z))
-        inner.append((x+.075,y,z+.123))
-    strip("Traca orgánica de ceñida",outer,inner,
-          [teak,oak,paint,rail][course],.045)
-tube("Regala de media caña",[(.951+.070*math.sin((i/28)*math.pi),(i/28-.5)*1.96,
-     .132+.044*abs(2*i/28-1)**3) for i in range(29)],.043,rail,10)
-for y in (-.67,.70):
-    arc=[(.982+.052*math.cos(i*math.tau/22),y + i*.0032,-.075+.135*math.sin(i*math.tau/22))
-         for i in range(45)]
-    tube("Ligadura de fibra sobre la borda",arc,.016,hemp,7)
-finish("hull_edge_r02")
-
-# Independently installed fittings, built to the same keel and cell pivots.
 azure = material("Esmalte de la marea", (.028,.285,.299), .48, .27)
 vermilion = material("Paño rojo de tormenta", (.43,.066,.037), .78, .32)
 violet = material("Vidrio violeta de bruma", (.22,.044,.39), .32)
 violet.node_tree.nodes.get("Principled BSDF").inputs["Emission Color"].default_value=(.31,.045,.74,1)
 violet.node_tree.nodes.get("Principled BSDF").inputs["Emission Strength"].default_value=1.15
+
+# Casco continuo por módulos: tramo central, prolongación recta hacia un vecino y codillo curvo
+# en cada esquina convexa. Todas las tracas comparten perfil, de modo que las juntas desaparecen.
+HULL_PROFILES = {
+    0: dict(courses=[(.72+.094*c,-.422+.126*c,teak if c==0 else oak if c==1 else paint if c==2 else rail)
+                     for c in range(4)], offset=(.075,.123), depth=.045,
+            rails=[(1.0,.140,.043,rail)]),
+    1: dict(courses=[(.70+.066*c,-.524+.117*c,[tar,teak,oak,azure,teak,rail][c]) for c in range(6)],
+            offset=(.068,.116), depth=.064, rails=[(1.06,.178,.045,teak),(.93,-.19,.025,bronze)]),
+    2: dict(courses=[(.70+.066*c,-.524+.117*c,[tar,iron,teak,paint,iron,rail][c]) for c in range(6)],
+            offset=(.068,.116), depth=.064, rails=[(1.06,.178,.045,teak),(.93,-.19,.025,bronze)]),
+}
+HULL_TURN = .55
+
+
+def hull_path(kind, x, y0=0., y1=0., samples=12):
+    """Recorrido de una traca: recto a distancia x del eje o cuarto de círculo en la esquina."""
+    if kind == "corner":
+        radius = x-HULL_TURN
+        return [(HULL_TURN+radius*math.cos(a), HULL_TURN+radius*math.sin(a))
+                for a in (math.pi/2*i/samples for i in range(samples+1))]
+    return [(x, y0+(y1-y0)*i/samples) for i in range(samples+1)]
+
+
+def hull_piece(level, kind, y0=0., y1=0.):
+    profile = HULL_PROFILES[level]
+    dx, dz = profile["offset"]
+    for x, z, surface in profile["courses"]:
+        lower = [(px, py, z) for px, py in hull_path(kind, x, y0, y1)]
+        upper = [(px, py, z+dz) for px, py in hull_path(kind, x+dx, y0, y1)]
+        strip("Traca continua", lower, upper, surface, profile["depth"])
+    for x, z, radius, surface in profile["rails"]:
+        tube("Regala continua", [(px, py, z) for px, py in hull_path(kind, x, y0, y1, 16)], radius, surface, 10)
+    if kind == "middle":
+        if level == 0:
+            for y in (-.42, .44):
+                arc = [(.982+.052*math.cos(i*math.tau/22), y+i*.0032, -.075+.135*math.sin(i*math.tau/22))
+                       for i in range(45)]
+                tube("Ligadura de fibra sobre la borda", arc, .016, hemp, 7)
+        else:
+            for index in range(7):
+                tube("Botón remachado", [(1.0-.020, (index-3)*.15, -.071), (1.0+.010, (index-3)*.15, -.071)], .019, bronze, 8)
+        if level == 2:
+            for y in (-.36, .36):
+                loop = [(1.03+.093*math.cos(math.pi*i/16), y+.077*math.cos(math.tau*i/32),
+                         -.131+.074*math.sin(math.tau*i/32)) for i in range(33)]
+                tube("Escudete de bronce", loop, .016, bronze, 7)
+
+
+def hull_set(level, name):
+    for suffix, build in (("", lambda: hull_piece(level, "middle", -HULL_TURN, HULL_TURN)),
+                          ("_run_a", lambda: hull_piece(level, "run", HULL_TURN-.01, 1.006)),
+                          ("_run_b", lambda: hull_piece(level, "run", -1.006, -HULL_TURN+.01)),
+                          ("_corner", lambda: hull_piece(level, "corner"))):
+        bpy.ops.object.select_all(action="SELECT")
+        bpy.ops.object.delete(use_global=False)
+        build()
+        finish(name+suffix)
+
+
+hull_set(0, "hull_edge_r02")
+
+# Independently installed fittings, built to the same keel and cell pivots.
 
 
 def reset():
@@ -417,32 +459,6 @@ def upgrade_sail(level):
         x=side*.65
         tube("Patín de quilla",[(x,-.93,-.11),(x,-.68,-.29),(x,.66,-.28),(x,.97,-.05)],
              .137,teak,11)
-
-
-def reinforced_edge(level):
-    for course in range(6):
-        lower=[];upper=[]
-        for index in range(36):
-            t=index/35
-            y=(t-.5)*1.96
-            z=-.524+course*.117+.054*abs(2*t-1)**3
-            x=.64+.066*course+.13*math.sin(math.pi*t)**.7
-            lower.append((x,y,z))
-            upper.append((x+.068,y,z+.116))
-        colors=([tar,teak,oak,azure,teak,rail] if level==1 else [tar,iron,teak,paint,iron,rail])
-        strip("Traca reforzada de perfil curvo",lower,upper,colors[course],.064)
-    for z,radius in ((.178,.045),(-.19,.025)):
-        tube("Moldura brillante",[(.976+.085*math.sin(i*math.pi/35),(i/35-.5)*1.96,
-             z+.038*abs(2*i/35-1)**2) for i in range(36)],radius,bronze if z<0 else teak,10)
-    for index in range(11):
-        y=(index-5)*.162
-        x=.965+.081*math.cos(y*1.58)
-        tube("Botón remachado",[(x-.020,y,-.071),(x+.010,y,-.071)], .019,bronze,8)
-    if level==2:
-        for y in (-.54,0,.54):
-            loop=[(.994+.093*math.cos(math.pi*i/16),y+.077*math.cos(math.tau*i/32),
-                   -.131+.074*math.sin(math.tau*i/32)) for i in range(33)]
-            tube("Escudete de bronce",loop,.016,bronze,7)
 
 
 def haze_caster(level):
@@ -509,15 +525,192 @@ def dock_pavilion():
     collision("Pasarela del astillero",-1.75,1.75,-2.34,2.64,-.04,.107)
 
 
+# Astillero de las Puertas de Ámbar: piezas físicas para la orilla (x hacia el agua, z arriba).
+SLOPE = math.atan(.37)
+ALONG = Vector((math.cos(SLOPE), 0, -math.sin(SLOPE)))
+NORMAL = Vector((math.sin(SLOPE), 0, math.cos(SLOPE)))
+
+
+def on_slip(u, y, w):
+    return tuple(ALONG*u+NORMAL*w+Vector((0, y, 0)))
+
+
+def slanted_collider(name, u0, u1, y0, y1, w0, w1):
+    points = [on_slip(u, y, w) for w in (w0, w1) for u, y in ((u0, y0), (u1, y0), (u1, y1), (u0, y1))]
+    mesh(collider_name(name), points, [(3,2,1,0),(4,5,6,7),(0,1,5,4),(1,2,6,5),(2,3,7,6),(3,0,4,7)], None)
+
+
+def barrel(x, y, z, scale=1.):
+    rows = [((x, y, z+h*scale), r*scale) for h, r in ((0, .20), (.12, .235), (.32, .25), (.52, .235), (.64, .20))]
+    tube("Barril de brea", [p for p, _ in rows], .24*scale, oak, 16)
+    for h in (.10, .54):
+        ring = [(x+.243*scale*math.cos(i*math.tau/24), y+.243*scale*math.sin(i*math.tau/24), z+h*scale) for i in range(25)]
+        tube("Fleje de hierro", ring, .014*scale, iron, 6)
+    tube("Tapa", [(x, y, z+.63*scale), (x, y, z+.655*scale)], .19*scale, teak, 14)
+
+
+def coil(x, y, z, radius=.26, turns=4):
+    path = [(x+(radius-.018*k/24)*math.cos(k*math.tau/24), y+(radius-.018*k/24)*math.sin(k*math.tau/24), z+.03+.026*(k//24))
+            for k in range(24*turns+1)]
+    tube("Adujada de cabo", path, .025, hemp, 7)
+
+
+def slipway():
+    length = 7.4
+    for y in (-.92, .92):
+        tube("Anguila de la grada", [on_slip(u, y, .05) for u in (-.4, length*.5, length)], .11, teak, 10)
+        for k in range(7):
+            u = .2+k*1.15
+            top = Vector(on_slip(u, y, -.05))
+            tube("Pilote de la grada", [tuple(top), tuple(top+Vector((0, 0, -5.4)))], .12, teak, 10)
+    for k in range(12):
+        u = -.3+k*.65
+        strip("Durmiente", [on_slip(u, -1.3, -.09), on_slip(u, 1.3, -.09)],
+              [on_slip(u+.24, -1.3, -.09), on_slip(u+.24, 1.3, -.09)], oak if k % 3 else teak, .10)
+    slanted_collider("Grada transitable", -.5, length, -1.35, 1.35, -.2, .04)
+    # Pasarela lateral de tablas para recorrer el casco en obra.
+    for k in range(15):
+        u = .1+k*.47
+        strip("Andamio de tablas", [on_slip(u, -2.05, .55), on_slip(u, -1.45, .55)],
+              [on_slip(u+.44, -2.05, .55), on_slip(u+.44, -1.45, .55)], rail if k % 4 == 0 else oak, .05)
+    for k in range(5):
+        u = .3+k*1.6
+        for y in (-2.0, -1.5):
+            top = Vector(on_slip(u, y, .55))
+            tube("Puntal del andamio", [tuple(top), tuple(top+Vector((0, 0, -1.4)))], .05, teak, 8)
+    slanted_collider("Andamio transitable", 0, 7.2, -2.08, -1.42, .45, .62)
+    # Casco en obra: quilla, roda, codaste, cuadernas y las primeras tracas.
+    u0, u1 = .9, 6.3
+    tube("Quilla en obra", [on_slip(u, 0, .30) for u in (u0, (u0+u1)/2, u1)], .10, teak, 10)
+    tube("Roda", [on_slip(u1, 0, .30), on_slip(u1+.35, 0, .9), on_slip(u1+.45, 0, 1.55)], .085, teak, 10)
+    tube("Codaste", [on_slip(u0, 0, .30), on_slip(u0-.12, 0, 1.4)], .085, teak, 10)
+    for k in range(9):
+        t = (k+.5)/9
+        u = u0+(u1-u0)*t
+        half = .25+.85*math.sin(math.pi*min(1., .15+t*.85))**.6
+        rib = [on_slip(u, half*math.sin(a), .30+(1.25)*(1-math.cos(a))**.85) for a in
+               (math.pi/2*i/8*(1 if s > 0 else -1) for s in (-1,) for i in range(8, -1, -1))]
+        rib += [on_slip(u, half*math.sin(a), .30+(1.25)*(1-math.cos(a))**.85) for a in (math.pi/2*i/8 for i in range(1, 9))]
+        tube("Cuaderna", rib, .045, oak, 8)
+    for side in (-1, 1):
+        for course, (a, surface) in enumerate(((.35, teak), (.60, oak), (.85, paint))):
+            lower, upper = [], []
+            for i in range(13):
+                t = i/12
+                u = u0+.15+(u1-u0-.3)*t
+                half = .25+.85*math.sin(math.pi*min(1., .15+t*.85))**.6+.05
+                lower.append(on_slip(u, side*half*math.sin(a), .30+1.25*(1-math.cos(a))**.85))
+                a2 = a+.2
+                upper.append(on_slip(u, side*half*math.sin(a2), .30+1.25*(1-math.cos(a2))**.85))
+            strip("Traca recién clavada", lower, upper, surface, .04)
+    for u in (1.4, 3.0, 4.6, 6.0):
+        for y in (-.42, .42):
+            tube("Calzo de la cuna", [on_slip(u, y, .02), on_slip(u, y*.55, .34)], .07, rail, 8)
+    # Cabria de dos patas con aparejo de poleas sobre el casco.
+    apex = Vector(on_slip(3.4, 0, 0))+Vector((0, -.2, 5.6))
+    for foot in (Vector(on_slip(2.2, -2.8, 0)), Vector(on_slip(4.6, -2.8, 0))):
+        tube("Pata de la cabria", [tuple(foot+Vector((0, 0, -1.2))), tuple(foot), tuple(apex)], .10, teak, 10)
+    tube("Retenida", [tuple(apex), tuple(Vector(on_slip(3.0, -4.6, 0))+Vector((0, 0, -.3)))], .016, hemp, 6)
+    block = apex+Vector((0, .9, -.55))
+    tube("Pescante", [tuple(apex), tuple(block)], .06, teak, 8)
+    tube("Motón", [tuple(block+Vector((0, 0, .05))), tuple(block+Vector((0, 0, -.22)))], .09, bronze, 10)
+    hang = block+Vector((0, 0, -2.4))
+    tube("Tira del aparejo", [tuple(block), tuple(hang)], .018, hemp, 6)
+    tube("Tira suelta", [tuple(block+Vector((0, .05, 0))), tuple(Vector(on_slip(3.2, -2.6, .2))+Vector((0, 0, .3)))], .016, hemp, 6)
+    for k in range(4):
+        strip("Tablón izado", [tuple(hang+Vector((-1.4, -.3+k*.17, -.05*k))), tuple(hang+Vector((1.4, -.3+k*.17, -.05*k)))],
+              [tuple(hang+Vector((-1.4, -.16+k*.17, -.05*k))), tuple(hang+Vector((1.4, -.16+k*.17, -.05*k)))], oak, .05)
+    tube("Eslinga", [tuple(hang+Vector((-1.0, -.35, -.25))), tuple(hang), tuple(hang+Vector((1.0, -.35, -.25)))], .014, hemp, 6)
+
+
+def workbench():
+    for x in (-.92, .92):
+        for y in (-.32, .32):
+            tube("Pata del banco", [(x, y, 0), (x, y, .86)], .055, teak, 8)
+    strip("Tablero del banco", [(-1.05, -.40, .86), (1.05, -.40, .86)], [(-1.05, .40, .86), (1.05, .40, .86)], rail, .09)
+    strip("Balda", [(-.95, -.30, .22), (.95, -.30, .22)], [(-.95, .30, .22), (.95, .30, .22)], oak, .04)
+    tube("Tornillo de banco", [(1.08, -.2, .80), (1.25, -.2, .80)], .03, iron, 8)
+    tube("Mazo", [(-.6, .05, .97), (-.25, .12, .97)], .018, teak, 6)
+    tube("Cabeza de mazo", [(-.25, .02, .97), (-.25, .22, .97)], .055, oak, 10)
+    strip("Hoja de serrucho", [(.05, -.30, .962), (.55, -.24, .962)], [(.05, -.16, .962), (.55, -.20, .962)], iron, .004)
+    tube("Mango de serrucho", [(-.05, -.24, .97), (.06, -.24, .97)], .035, teak, 8)
+    tube("Cepillo", [(.70, .10, .95), (.92, .10, .95)], .045, oak, 4)
+    tube("Azuela", [(.2, .25, .93), (.55, .28, .93)], .016, teak, 6)
+    tube("Hoja de azuela", [(.55, .22, .93), (.57, .34, .92)], .02, iron, 6)
+    tube("Carta enrollada", [(-.9, -.2, .95), (-.9, .25, .95)], .04, canvas, 10)
+    for k in range(3):
+        strip("Viruta", [(-.2+k*.1, .3, .95), (-.12+k*.1, .34, .99)], [(-.18+k*.1, .36, .95), (-.1+k*.1, .38, .985)], canvas, .002)
+    tube("Poste del farol", [(-1.15, .45, 0), (-1.15, .45, 1.95), (-.85, .45, 2.05)], .045, teak, 8)
+    tube("Farol", [(-.85, .45, 1.95), (-.85, .45, 1.75)], .085, glass, 10)
+    tube("Remate del farol", [(-.85, .45, 1.96), (-.85, .45, 2.02)], .06, bronze, 8)
+    collision("Banco de carpintero", -1.08, 1.08, -.42, .42, 0, .95)
+
+
+def lumber():
+    for layer in range(4):
+        for k in range(5):
+            y = -.55+k*.27
+            z = .12+layer*.10
+            strip("Tablón de cedro curado", [(-1.5, y, z), (1.5, y, z)], [(-1.5, y+.24, z), (1.5, y+.24, z)],
+                  oak if (k+layer) % 3 else rail, .07)
+        for x in (-1.2, 0, 1.2):
+            tube("Rastrel", [(x, -.6, .085+layer*.10), (x, .72, .085+layer*.10)], .02, teak, 6)
+    for k, (y, z) in enumerate(((1.25, .16), (1.55, .16), (1.85, .16), (1.40, .42), (1.70, .42))):
+        tube("Tronco descortezado", [(-1.4, y, z), (1.4, y, z)], .16, teak if k % 2 else rail, 12)
+    for x in (-1.5, 1.5):
+        tube("Estaca", [(x, 1.1, -.2), (x, 1.1, .6)], .045, teak, 6)
+        tube("Estaca", [(x, 2.0, -.2), (x, 2.0, .6)], .045, teak, 6)
+    collision("Pila de madera", -1.55, 1.55, -.6, .7, 0, .52)
+    collision("Pila de troncos", -1.45, 1.45, 1.08, 2.02, 0, .58)
+
+
+def sawhorses():
+    for x in (-.8, .8):
+        for side in (-1, 1):
+            tube("Pata de caballete", [(x-.22*side, -.22, 0), (x, 0, .68)], .035, teak, 6)
+            tube("Pata de caballete", [(x-.22*side, .22, 0), (x, 0, .68)], .035, teak, 6)
+        tube("Travesaño", [(x-.12, 0, .70), (x+.12, 0, .70)], .05, oak, 4)
+    strip("Tabla a medio serrar", [(-1.3, -.15, .76), (1.0, -.15, .76)], [(-1.3, .15, .76), (1.0, .15, .76)], oak, .05)
+    strip("Recorte caído", [(1.15, -.15, .03), (1.6, -.10, .03)], [(1.15, .15, .03), (1.6, .2, .03)], oak, .05)
+    collision("Caballetes", -1.3, 1.1, -.3, .3, 0, .8)
+
+
+def rigging_corner():
+    for k, (x, y) in enumerate(((-.6, -.3), (.05, -.42), (-.25, .3))):
+        barrel(x, y, 0, 1.0 if k else 1.12)
+    coil(.9, .3, 0)
+    coil(.95, .3, .06, .19, 3)
+    coil(.55, .75, 0, .22, 3)
+    for k in range(3):
+        a = k*math.tau/3
+        tube("Trípode", [(1.5+.45*math.cos(a), -.5+.45*math.sin(a), 0), (1.5, -.5, 1.05)], .03, teak, 6)
+    tube("Cadena", [(1.5, -.5, 1.05), (1.5, -.5, .55)], .012, iron, 5)
+    tube("Olla de brea", [(1.5, -.5, .30), (1.5, -.5, .55)], .17, iron, 14)
+    for k in range(6):
+        a = k*math.tau/6
+        tube("Piedra del fogón", [(1.5+.3*math.cos(a), -.5+.3*math.sin(a), .04), (1.5+.31*math.cos(a), -.5+.31*math.sin(a), .1)], .08, iron, 6)
+    tube("Vela plegada", [(-1.3, .9, .12), (-.4, .95, .14)], .17, canvas, 12)
+    for k in range(4):
+        tube("Remo apoyado", [(-1.6+k*.22, -.9, 0), (-1.5+k*.22, -1.05, 2.2)], .03, rail, 6)
+        tube("Pala del remo", [(-1.6+k*.22, -.9, 0), (-1.59+k*.22, -.91, .45)], .075, rail, 4)
+    tube("Percha de remos", [(-1.75, -1.0, 1.6), (-.85, -1.0, 1.6)], .04, teak, 6)
+    collision("Barriles", -.9, .35, -.7, .6, 0, .72)
+    collision("Fogón de brea", 1.15, 1.85, -.85, -.15, 0, .7)
+
+
 for name, build in {
     "fitting_sail_1":lambda:upgrade_sail(1),"fitting_sail_2":lambda:upgrade_sail(2),
-    "fitting_hull_1":lambda:reinforced_edge(1),"fitting_hull_2":lambda:reinforced_edge(2),
     "fitting_cannon_1":lambda:haze_caster(1),"fitting_cannon_2":lambda:haze_caster(2),
     "range_buoy_r02":sparring_buoy,"dock_pavilion_r02":dock_pavilion,
+    "shipyard_slipway_r02":slipway,"shipyard_bench_r02":workbench,"shipyard_lumber_r02":lumber,
+    "shipyard_sawhorse_r02":sawhorses,"shipyard_rigging_r02":rigging_corner,
 }.items():
     reset()
     build()
     finish(name)
+
+hull_set(1, "fitting_hull_1")
+hull_set(2, "fitting_hull_2")
 
 # Cutwater fitted to the exposed forward end of the centerline.
 reset()
