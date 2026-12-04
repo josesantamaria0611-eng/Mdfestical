@@ -386,3 +386,135 @@ for y in (-.67,.70):
          for i in range(45)]
     tube("Ligadura de fibra sobre la borda",arc,.016,hemp,7)
 finish("hull_edge_r02")
+
+# Independently installed fittings, built to the same keel and cell pivots.
+azure = material("Esmalte de la marea", (.028,.285,.299), .48, .27)
+vermilion = material("Paño rojo de tormenta", (.43,.066,.037), .78, .32)
+violet = material("Vidrio violeta de bruma", (.22,.044,.39), .32)
+violet.node_tree.nodes.get("Principled BSDF").inputs["Emission Color"].default_value=(.31,.045,.74,1)
+violet.node_tree.nodes.get("Principled BSDF").inputs["Emission Strength"].default_value=1.15
+
+
+def reset():
+    bpy.ops.object.select_all(action="SELECT")
+    bpy.ops.object.delete(use_global=False)
+
+
+def upgrade_sail(level):
+    mast(.12,3.65 if level==1 else 4.05,1.89 if level==1 else 2.20,False,True)
+    if level==2:
+        cloth("Foquilla de brisa",(-.45,.83,1.19),.93,1.25,"gaff")
+        tube("Botalón de proa",[(0,.05,.18),(0,1.1,.37),(0,1.58,.59)],.062,rail,10)
+        tube("Estay de foquilla",[(0,1.58,.59),(0,.85,1.6),(0,.29,3.82)],.018,hemp,6)
+    for node in bpy.context.collection.objects:
+        for vertex in node.data.vertices:
+            vertex.co.x+=.43
+        if "Paño" in node.name or "Foquilla" in node.name:
+            node.data.materials[0]=canvas_dark if level==1 else vermilion
+            if len(node.data.materials)>1:
+                node.data.materials[1]=canvas
+    for side in (-1,1):
+        x=side*.65
+        tube("Patín de quilla",[(x,-.93,-.11),(x,-.68,-.29),(x,.66,-.28),(x,.97,-.05)],
+             .137,teak,11)
+
+
+def reinforced_edge(level):
+    for course in range(6):
+        lower=[];upper=[]
+        for index in range(36):
+            t=index/35
+            y=(t-.5)*1.96
+            z=-.524+course*.117+.054*abs(2*t-1)**3
+            x=.64+.066*course+.13*math.sin(math.pi*t)**.7
+            lower.append((x,y,z))
+            upper.append((x+.068,y,z+.116))
+        colors=([tar,teak,oak,azure,teak,rail] if level==1 else [tar,iron,teak,paint,iron,rail])
+        strip("Traca reforzada de perfil curvo",lower,upper,colors[course],.064)
+    for z,radius in ((.178,.045),(-.19,.025)):
+        tube("Moldura brillante",[(.976+.085*math.sin(i*math.pi/35),(i/35-.5)*1.96,
+             z+.038*abs(2*i/35-1)**2) for i in range(36)],radius,bronze if z<0 else teak,10)
+    for index in range(11):
+        y=(index-5)*.162
+        x=.965+.081*math.cos(y*1.58)
+        tube("Botón remachado",[(x-.020,y,-.071),(x+.010,y,-.071)], .019,bronze,8)
+    if level==2:
+        for y in (-.54,0,.54):
+            loop=[(.994+.093*math.cos(math.pi*i/16),y+.077*math.cos(math.tau*i/32),
+                   -.131+.074*math.sin(math.tau*i/32)) for i in range(33)]
+            tube("Escudete de bronce",loop,.016,bronze,7)
+
+
+def haze_caster(level):
+    # A fantasy emitter. Its axial ornaments are decorative, with no real mechanism.
+    x=-.53
+    for rail_x in (x-.16,x+.16):
+        tube("Trineo del emisor",[(rail_x,.37,.17),(rail_x,.70,.143),(rail_x,1.08,.18)],
+             .068,teak,10)
+    for axis_y in (.44,.81):
+        tube("Soporte de bronce",[(x-.23,axis_y,.21),(x-.13,axis_y,.39),(x,axis_y,.48),
+             (x+.13,axis_y,.39),(x+.23,axis_y,.21)],.062,bronze,10)
+    length=1.26 if level==1 else 1.45
+    tube("Columna de cuarzo astral",[(x,.46,.46),(x,.68,.51),(x,.96,.58),(x,length,.63)],
+          .091 if level==1 else .101,azure if level==1 else violet,14)
+    for center,scale in ((.53,.104),(.81,.124),(length-.066,.149),(length,.161)):
+        path=[(x+scale*math.cos(i*math.tau/32),center+.02*math.cos(i*math.tau/32),
+               .49+(center-.52)*.17+scale*math.sin(i*math.tau/32)) for i in range(33)]
+        tube("Aro filamentado de bruma",path,.022 if level==1 else .031,bronze,10)
+    for sign in (-1,1):
+        tube("Contrafuerte ornamental",[(x+sign*.087,.63,.52),(x+sign*.21,.81,.68),
+             (x+sign*.17,1.01,.66),(x+sign*.119,length,.60)],.034,iron,9)
+
+
+def sparring_buoy():
+    stem=[(0,0,-.24),(0,0,-.13),(0,0,.30),(0,0,.41)]
+    tube("Boyarín de cedro",stem,.155,teak,18)
+    tube("Pértiga de blancos",[(0,0,.24),(0,0,.63),(0,0,1.06)],.043,rail,10)
+    for radius,mat in ((.40,rail),(.294,vermilion),(.172,canvas),(.067,azure)):
+        curve=[(radius*math.cos(i*math.tau/48),.022,.91+radius*math.sin(i*math.tau/48)) for i in range(49)]
+        tube("Aro estable del blanco",curve,.035 if radius>.10 else .027,mat,9)
+    tube("Couce de boya",[(.11,.03,-.142),(.14,-.02,-.33),(.01,.02,-.48)],.029,iron,7)
+
+
+def dock_pavilion():
+    for x in (-1.7,-.58,.58,1.7):
+        for y in (-2.20,.22,2.46):
+            tube("Pilote de marea",[(x,y,-2.0),(x+.018,y,.02),(x+.011,y,.31)],.132,teak,12)
+            helix=[(x+.163*math.cos(i*math.tau/22),y+.157*math.sin(i*math.tau/22),-.22+.009*i)
+                   for i in range(34)]
+            tube("Amarre del muelle",helix,.016,hemp,7)
+    for i in range(21):
+        x=(i-10)*.164
+        strips=[(x-.079,-2.33,.091),(x-.074,-.34,.105),(x-.077,2.72,.126)]
+        far=[(p+.156,q,z+.009) for p,q,z in strips]
+        strip("Tabla del muelle",strips,far,rail if i%5==0 else oak,.168)
+    for side in (-1,1):
+        for y in (-.39,2.2):
+            tube("Pórtico de ligaduras",[(side*1.54,y,.1),(side*1.53,y,1.88),
+                 (side*1.47,y,2.59)],.105,teak,12)
+            tube("Riostra escuadrada",[(side*1.51,y,1.67),(side*1.10,y,2.49)],
+                 .077,rail,9)
+        tube("Alero longitudinal",[(side*1.83,-.63,2.47),(side*1.82,.67,2.62),
+            (side*1.80,2.45,2.49)],.142,teak,10)
+        for index in range(9):
+            t=index/9
+            left=[(side*(1.87*t),y,3.42-.88*(t**.78)) for y in (-.68,.41,1.58,2.54)]
+            t=(index+1)/9
+            right=[(side*(1.87*t),y,3.42-.88*(t**.78)) for y in (-.68,.41,1.58,2.54)]
+            strip("Tejado de lona cosida",left,right,canvas if index%4 else canvas_dark,.031)
+    tube("Cumbrera curva",[(0,-.74,3.37),(0,.66,3.56),(0,2.56,3.37)],.103,rail,12)
+    for side in (-1,1):
+        for y in (-1.85,-1.24,-.56):
+            tube("Pasamano",[(side*1.62,y,.08),(side*1.65,y,.76)],.052,teak,8)
+    collision("Pasarela del astillero",-1.75,1.75,-2.34,2.64,-.04,.107)
+
+
+for name, build in {
+    "fitting_sail_1":lambda:upgrade_sail(1),"fitting_sail_2":lambda:upgrade_sail(2),
+    "fitting_hull_1":lambda:reinforced_edge(1),"fitting_hull_2":lambda:reinforced_edge(2),
+    "fitting_cannon_1":lambda:haze_caster(1),"fitting_cannon_2":lambda:haze_caster(2),
+    "range_buoy_r02":sparring_buoy,"dock_pavilion_r02":dock_pavilion,
+}.items():
+    reset()
+    build()
+    finish(name)

@@ -4,7 +4,7 @@ const TIMBER := preload("res://assets/models/plank.glb")
 const CARVING := preload("res://assets/models/temple_relief_r02.glb")
 
 func style(kind: String, tint: Color) -> void:
-	if kind == "wood":
+	if kind in ["wood", "supplies"]:
 		var bundle := TIMBER.instantiate() as Node3D
 		add_child(bundle)
 		bundle.scale = Vector3(.36,.83,.42)

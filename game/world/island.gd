@@ -1,5 +1,6 @@
 extends Node3D
 
+const WORKSHOP := preload("res://assets/models/naval/dock_pavilion_r02.glb")
 const STACK := preload("res://assets/models/amber_stacks_r02.glb")
 const SALTWIND := preload("res://assets/models/saltwind_tree_r02.glb")
 const SCRUB := preload("res://assets/models/jade_scrub_r02.glb")
@@ -102,6 +103,15 @@ func setup(world_seed: int) -> void:
 		swim_loop(fish, .55 + rng.randf()*.65)
 	manta = decorate(MANTA, Vector3(43,-4,11), .93, 0)
 	swim_loop(manta, .71)
+	var shop := decorate(WORKSHOP, Vector3(23.0,.50,6.2), 1.0, -PI/2.0)
+	for side in [-1, 1]:
+		var lamp := OmniLight3D.new()
+		lamp.light_color = Color("#ffad67")
+		lamp.light_energy = .87
+		lamp.omni_range = 4.7
+		shop.add_child(lamp)
+		lamp.position = Vector3(side*.92,2.34,.68)
+	add_resource("yard_cedar", Vector3(20.9,height(20.9,5.45)+.4,5.45), "supplies", Color("#caab76"))
 	temple("land", Vector3(5, 3.15, -10))
 	temple("sea", Vector3(42, -8.75, 2))
 	add_resource("wood_beach", Vector3(20, height(20, 1) + .55, 1), "wood", Color("#b87841"))

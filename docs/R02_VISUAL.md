@@ -51,3 +51,7 @@ La producción verificada utiliza Blender 4.3, Python y NumPy. Las mallas, esque
 El adaptador `asset_factory/blender_scripts/import_exchange.py` recibe `--input`, `--output` y un JSON `--provenance` con `source` y `license`. Usa `CC0-1.0` para catálogos públicos con licencia verificada u `Original-MDFESTICAL` para recursos propios. Este registro se conserva junto al GLB. El adaptador no identifica licencias por inferencia.
 
 El visor guarda 16 imágenes de escenas Godot en `builds/revision-visual-r02/`: personaje por ambos lados, costa, isla, océano, ambos templos, arrecife, fauna, cuatro barcos y el interior de referencia del galeón, una vista general de las Puertas de Ámbar y la cámara jugable al timón. Las capturas usan cámaras de control, incluida una vista del galeón en seco para inspeccionar su bodega. Las pruebas headless del juego y ENet se ejecutan por separado.
+
+## Primera zona de personalización jugable
+
+El [Astillero de las Puertas de Ámbar](R02_ASTILLERO.md) concentra la revisión en la pasarela, la balsa y su campo de pruebas. Las tres familias de piezas tienen variantes visibles y efectos sobre el manejo de la embarcación.

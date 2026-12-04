@@ -1,14 +1,34 @@
 extends Node3D
 
 const PLANK := preload("res://assets/models/naval/deck_live_r02.glb")
-const HULL_EDGE := preload("res://assets/models/naval/hull_edge_r02.glb")
-const RIG := preload("res://assets/models/naval/rig_live_r02.glb")
+const Catalog := preload("res://sailing/fitting_catalog.gd")
+const HULLS := [
+	preload("res://assets/models/naval/hull_edge_r02.glb"),
+	preload("res://assets/models/naval/fitting_hull_1.glb"),
+	preload("res://assets/models/naval/fitting_hull_2.glb"),
+]
+const SAILS := [
+	preload("res://assets/models/naval/rig_live_r02.glb"),
+	preload("res://assets/models/naval/fitting_sail_1.glb"),
+	preload("res://assets/models/naval/fitting_sail_2.glb"),
+]
+const CANNONS := [
+	null,
+	preload("res://assets/models/naval/fitting_cannon_1.glb"),
+	preload("res://assets/models/naval/fitting_cannon_2.glb"),
+]
+const THRUST_FACTOR := [1.0, 1.19, 1.37]
+const WAVE_ROLL := [1.0, .81, .64]
 const KEEL := Vector2i.ZERO
 const STEP := 2.0
 const BOUND := 4
 const NEIGHBORS := [Vector2i.LEFT, Vector2i.RIGHT, Vector2i.UP, Vector2i.DOWN]
 var modules: Dictionary = {}
 var hull_trim: Dictionary = {}
+var equipped := Vector3i.ZERO
+var owned := Vector3i.ZERO
+var rig: Node3D
+var cannon: Node3D
 var deck := AnimatableBody3D.new()
 var pilot := 0
 var speed := 0.0
@@ -19,7 +39,7 @@ var ghost := MeshInstance3D.new()
 func _ready() -> void:
 	add_child(deck)
 	deck.sync_to_physics = false
-	deck.add_child(RIG.instantiate())
+	rebuild_rig()
 	install(KEEL)
 	install(Vector2i(0, 1))
 	var marker := BoxMesh.new()
@@ -32,6 +52,53 @@ func _ready() -> void:
 	ghost.material_override = material
 	deck.add_child(ghost)
 	ghost.hide()
+
+func rebuild_rig() -> void:
+	if is_instance_valid(rig):
+		deck.remove_child(rig)
+		rig.queue_free()
+	rig = SAILS[equipped.x].instantiate() as Node3D
+	deck.add_child(rig)
+
+func rebuild_cannon() -> void:
+	if is_instance_valid(cannon):
+		deck.remove_child(cannon)
+		cannon.queue_free()
+		cannon = null
+	if equipped.z > 0:
+		cannon = CANNONS[equipped.z].instantiate() as Node3D
+		deck.add_child(cannon)
+
+func rebuild_hull() -> void:
+	for edges: Dictionary in hull_trim.values():
+		for side: Node3D in edges.values():
+			deck.remove_child(side)
+			side.queue_free()
+	hull_trim.clear()
+	for cell: Vector2i in modules:
+		update_trim(cell)
+
+func fit_state() -> Array:
+	return [equipped, owned]
+
+func apply_fittings(state: Variant) -> void:
+	if not Catalog.valid(state):
+		return
+	var previous := equipped
+	equipped = state[0]
+	owned = state[1]
+	if equipped.x != previous.x:
+		rebuild_rig()
+	if equipped.y != previous.y:
+		rebuild_hull()
+	if equipped.z != previous.z:
+		rebuild_cannon()
+
+func thrust_factor() -> float:
+	return THRUST_FACTOR[equipped.x]
+
+func stability_factor() -> float:
+	return WAVE_ROLL[equipped.y]
 
 func local_cell(cell: Vector2i) -> Vector3:
 	return Vector3(cell.x * STEP, 0, cell.y * STEP)
@@ -68,7 +135,7 @@ func update_trim(cell: Vector2i) -> void:
 	for direction: Vector2i in NEIGHBORS:
 		var exposed := modules.has(cell) and not modules.has(cell + direction)
 		if exposed and not edges.has(direction):
-			var side := HULL_EDGE.instantiate() as Node3D
+			var side := HULLS[equipped.y].instantiate() as Node3D
 			deck.add_child(side)
 			side.position = local_cell(cell)
 			side.rotation.y = atan2(-direction.y, direction.x)
@@ -128,8 +195,8 @@ func sail(delta: float, water: Node3D, island: Node3D, controls: Vector2) -> voi
 	forward.y = 0
 	forward = forward.normalized()
 	var wind := Vector3(.8, 0, -.6)
-	var thrust := 5.0 + 2.3 * absf(wind.dot(forward))
-	var target_speed := 0.0 if anchor else -controls.y * thrust / (1.0 + .06 * modules.size())
+	var thrust := (5.0 + 2.3 * absf(wind.dot(forward))) * thrust_factor()
+	var target_speed := 0.0 if anchor else -controls.y * thrust / (1.0 + .06 * modules.size() + .035 * equipped.y)
 	speed = move_toward(speed, target_speed, delta * 3.2)
 	var next := deck.position + forward * speed * delta
 	var supported_height := 0.0
@@ -148,7 +215,7 @@ func sail(delta: float, water: Node3D, island: Node3D, controls: Vector2) -> voi
 	deck.position = next
 	var pitch: float = (water.height_at(next + Vector3.BACK) - water.height_at(next + Vector3.FORWARD)) * -.25
 	var roll: float = (water.height_at(next + Vector3.RIGHT) - water.height_at(next + Vector3.LEFT)) * .25
-	deck.rotation.x = lerp_angle(deck.rotation.x, pitch + clampf(center.z * .013, -.12, .12), delta * 2.5)
-	deck.rotation.z = lerp_angle(deck.rotation.z, roll - clampf(center.x * .013, -.12, .12), delta * 2.5)
+	deck.rotation.x = lerp_angle(deck.rotation.x, pitch * stability_factor() + clampf(center.z * .013, -.12, .12), delta * 2.5)
+	deck.rotation.z = lerp_angle(deck.rotation.z, roll * stability_factor() - clampf(center.x * .013, -.12, .12), delta * 2.5)
 	if not anchor:
 		deck.rotation.y -= controls.x * delta * .92

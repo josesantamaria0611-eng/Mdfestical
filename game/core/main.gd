@@ -6,6 +6,8 @@ const Raft := preload("res://sailing/raft.gd")
 const Explorer := preload("res://player/explorer.gd")
 const Slot := preload("res://save_system/slot.gd")
 const Network := preload("res://multiplayer/session.gd")
+const FittingCatalog := preload("res://sailing/fitting_catalog.gd")
+const NavalRange := preload("res://sailing/range_course.gd")
 const Controls := preload("res://interface/controls.gd")
 const Graphics := preload("res://interface/graphics_profile.gd")
 const SKY_SHADER := preload("res://ocean/sky.gdshader")
@@ -20,6 +22,8 @@ var stage: Node3D
 var island: World
 var ocean: Water
 var raft: Raft
+var naval_range: NavalRange
+var yard_open := false
 var camera: Camera3D
 var environment: Environment
 var sun: DirectionalLight3D
@@ -68,7 +72,8 @@ func _ready() -> void:
 func bind_keys() -> void:
 	var keys := {"forward": KEY_W, "back": KEY_S, "left": KEY_A, "right": KEY_D,
 		"up": KEY_SPACE, "down": KEY_CTRL, "use": KEY_E, "helm": KEY_F,
-		"anchor": KEY_H, "editor": KEY_B, "add": KEY_Q, "remove": KEY_R, "save": KEY_F5}
+		"anchor": KEY_H, "editor": KEY_B, "add": KEY_Q, "remove": KEY_R, "save": KEY_F5,
+		"yard": KEY_J, "fire": KEY_G}
 	for action: String in keys:
 		InputMap.add_action(action)
 		var event := InputEventKey.new()
@@ -77,7 +82,8 @@ func bind_keys() -> void:
 	var buttons := {"up": JOY_BUTTON_A, "down": JOY_BUTTON_B, "use": JOY_BUTTON_X,
 		"helm": JOY_BUTTON_Y, "anchor": JOY_BUTTON_RIGHT_SHOULDER,
 		"editor": JOY_BUTTON_LEFT_SHOULDER, "add": JOY_BUTTON_DPAD_UP,
-		"remove": JOY_BUTTON_DPAD_DOWN, "save": JOY_BUTTON_BACK}
+		"remove": JOY_BUTTON_DPAD_DOWN, "save": JOY_BUTTON_BACK,
+		"yard": JOY_BUTTON_RIGHT_STICK, "fire": JOY_BUTTON_LEFT_STICK}
 	buttons["ui_cancel"] = JOY_BUTTON_START
 	for action: String in buttons:
 		var event := InputEventJoypadButton.new()
@@ -206,6 +212,7 @@ func start_world(world_seed: int, state: Dictionary) -> void:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	clock = 0.0
 	editor = false
+	yard_open = false
 	yaw = -PI / 2
 	pitch = -.38
 	local_notice = ""
@@ -246,6 +253,8 @@ func start_world(world_seed: int, state: Dictionary) -> void:
 	stage.add_child(raft)
 	raft.deck.position = Vector3(29, .38, 1)
 	raft.deck.rotation.y = -PI / 2
+	naval_range = NavalRange.new()
+	stage.add_child(naval_range)
 	if not dedicated:
 		camera = Camera3D.new()
 		camera.fov = 66
@@ -253,6 +262,7 @@ func start_world(world_seed: int, state: Dictionary) -> void:
 		stage.add_child(camera)
 		controls = Controls.new()
 		controls.command = action
+		controls.select_fitting = select_fitting
 		stage.add_child(controls)
 	Graphics.apply(environment, sun, camera, get_viewport() if not dedicated else null, graphics_profile, exposure)
 	if multiplayer.is_server() and not dedicated:
@@ -336,11 +346,14 @@ func submit_command(command: String, cell: Vector2i) -> void:
 
 func world_state() -> Dictionary:
 	return {"raft": raft.deck.transform, "plan": raft.plan(), "anchor": raft.anchor,
-		"pilot": raft.pilot, "taken": island.taken, "opened": island.opened}
+		"pilot": raft.pilot, "taken": island.taken, "opened": island.opened,
+		"fittings": raft.fit_state(), "range": naval_range.state()}
 
 func apply_world(state: Dictionary) -> void:
 	raft.deck.transform = state.raft
 	raft.apply_plan(state.plan)
+	raft.apply_fittings(state.get("fittings", FittingCatalog.BASIC))
+	naval_range.apply_state(state.get("range", {}))
 	raft.anchor = state.anchor
 	raft.pilot = state.get("pilot", 0) if not multiplayer.is_server() else 0
 	island.apply_progress(state.taken, state.opened)
@@ -377,6 +390,7 @@ func _physics_process(delta: float) -> void:
 		return
 	clock += delta
 	ocean.advance(clock)
+	naval_range.animate_buoys(ocean, clock)
 	var id := multiplayer.get_unique_id()
 	if not dedicated:
 		var motion := Input.get_vector("left", "right", "forward", "back")
@@ -384,7 +398,11 @@ func _physics_process(delta: float) -> void:
 		var vertical := Input.get_axis("down", "up") + float(controls.up) - float(controls.down)
 		var look := controls.look_delta * .005 + stick_vector(JOY_AXIS_RIGHT_X, JOY_AXIS_RIGHT_Y) * delta * 2.1
 		controls.look_delta = Vector2.ZERO
-		look_at_input(look)
+		if yard_open:
+			motion = Vector2.ZERO
+			vertical = 0
+		else:
+			look_at_input(look)
 		if multiplayer.is_server():
 			set_input(id, motion, yaw, vertical)
 		else:
@@ -403,6 +421,8 @@ func _physics_process(delta: float) -> void:
 		if avatars.has(raft.pilot):
 			pilot_motion = avatars[raft.pilot].wish
 		raft.sail(delta, ocean, island, pilot_motion)
+		if naval_range.simulate(delta, island) and avatars.has(raft.pilot):
+			avatars[raft.pilot].message = "Impacto en el campo de pruebas."
 		for player_id: int in avatars:
 			var player: Explorer = avatars[player_id]
 			if player_id == raft.pilot:
@@ -434,8 +454,9 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		look_at_input(event.relative * .0032)
 	if event.is_action_pressed("ui_cancel"):
-		action("exit")
-	for command: String in ["use", "helm", "anchor", "editor", "add", "remove", "save"]:
+		action("yard" if yard_open else "exit")
+		return
+	for command: String in ["use", "helm", "anchor", "editor", "add", "remove", "save", "yard", "fire"]:
 		if event.is_action_pressed(command):
 			action(command)
 
@@ -448,6 +469,16 @@ func action(command: String) -> void:
 	if command == "exit":
 		return_to_menu("")
 		return
+	if command == "yard":
+		yard_open = not yard_open
+		controls.fitting_panel.visible = yard_open
+		if not controls.touch_enabled:
+			Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if yard_open else Input.MOUSE_MODE_CAPTURED
+		if yard_open and avatars.has(multiplayer.get_unique_id()):
+			refresh_yard(avatars[multiplayer.get_unique_id()])
+			var close: Button = controls.fitting_panel.find_children("*", "Button", true, false).back()
+			close.grab_focus()
+		return
 	if command == "editor":
 		editor = not editor
 		return
@@ -459,11 +490,49 @@ func action(command: String) -> void:
 	if command == "save" and not multiplayer.is_server():
 		local_notice = "El anfitrión administra el guardado."
 		return
-	var cell := target_cell(avatars[id])
+	queue_order(command, target_cell(avatars[id]))
+
+func select_fitting(slot: int, tier: int) -> void:
+	queue_order("fit", Vector2i(slot, tier))
+
+func queue_order(command: String, cell: Vector2i) -> void:
+	var id := multiplayer.get_unique_id()
+	if not avatars.has(id):
+		return
 	if multiplayer.is_server():
 		command_queue.append({"id": id, "command": command, "cell": cell})
 	else:
 		submit_command.rpc_id(1, command, cell)
+
+func can_fit(player: Explorer) -> bool:
+	return raft.anchor and player.position.distance_to(raft.deck.position) <= 5.0
+
+func refresh_yard(player: Explorer) -> void:
+	controls.fitting_panel.refresh(raft.equipped, raft.owned, player.inventory.wood, can_fit(player))
+
+func fit(player: Explorer, slot: int, tier: int) -> void:
+	if slot < 0 or slot >= 3 or tier < 0 or tier > 2:
+		return
+	if not can_fit(player):
+		player.message = "Fondea la balsa y acércate al casco."
+		return
+	var equipped := raft.equipped
+	var owned := raft.owned
+	if equipped[slot] == tier:
+		return
+	if tier > owned[slot] + 1:
+		player.message = "Fabrica el nivel anterior."
+		return
+	if tier > owned[slot]:
+		var cost: int = FittingCatalog.COST[slot][tier]
+		if player.inventory.wood < cost:
+			player.message = "Faltan %d piezas de cedro." % (cost - player.inventory.wood)
+			return
+		player.inventory.wood -= cost
+		owned[slot] = tier
+	equipped[slot] = tier
+	raft.apply_fittings([equipped, owned])
+	player.message = "%s instalado." % FittingCatalog.NAMES[slot][tier]
 
 func execute(id: int, command: String, cell: Vector2i) -> void:
 	if not avatars.has(id):
@@ -471,6 +540,17 @@ func execute(id: int, command: String, cell: Vector2i) -> void:
 	var player: Explorer = avatars[id]
 	player.message = ""
 	match command:
+		"fit":
+			fit(player, cell.x, cell.y)
+		"fire":
+			if raft.pilot != id:
+				player.message = "Toma el timón para usar el cañón."
+			elif raft.equipped.z == 0:
+				player.message = "Instala un cañón de bruma en el astillero."
+			elif naval_range.launch(raft.deck.global_transform, raft.equipped.z):
+				player.message = "Pulso de bruma lanzado."
+			else:
+				player.message = "El emisor está recargando."
 		"use":
 			var outcome := island.interact(player.position + Vector3.UP * .7)
 			if not outcome.is_empty():
@@ -479,6 +559,9 @@ func execute(id: int, command: String, cell: Vector2i) -> void:
 				"wood":
 					player.inventory.wood += 3
 					player.message = "Recogiste 3 piezas de cedro."
+				"supplies":
+					player.inventory.wood += 10
+					player.message = "Recogiste 10 piezas de cedro del astillero."
 				"pearl":
 					player.inventory.pearl += 1
 					player.message = "Encontraste una perla de marea."
@@ -518,6 +601,7 @@ func execute(id: int, command: String, cell: Vector2i) -> void:
 				var saved_world := world_state()
 				saved_world.pilot = 0
 				saved_world.anchor = true
+				saved_world.range.shot = null
 				var result := Slot.write({"seed": island.seed_value, "position": player.position,
 					"inventory": player.inventory, "world": saved_world})
 				player.message = "Bitácora guardada." if result == OK else "No se pudo guardar."
@@ -539,6 +623,8 @@ func _process(delta: float) -> void:
 	environment.ambient_light_energy = lerpf(.19, .36, daylight)
 	var id := multiplayer.get_unique_id()
 	var player: Explorer = avatars[id]
+	if yard_open:
+		refresh_yard(player)
 	for peer_id: int in avatars:
 		var avatar: Explorer = avatars[peer_id]
 		avatar.model.present(delta, avatar.position, ocean.height_at(avatar.position), raft.pilot == peer_id, avatar.rise)
@@ -581,7 +667,7 @@ func _process(delta: float) -> void:
 	controls.hud.text = "%s  ·  %s %03d°  ·  Salud %d  ·  Aire %d\nCedro %d   Perlas %d   Sellos %d   ·   Prof. %.1f m" % [
 		mode, cardinal, int(heading), player.health, player.oxygen, player.inventory.wood,
 		player.inventory.pearl, player.inventory.relic, maxf(0, -player.position.y)]
-	var guide := "E usar  ·  F timón  ·  H ancla  ·  B astillero  ·  Q/R pieza  ·  F5 guardar"
+	var guide := "E usar  ·  F timón  ·  H ancla  ·  B/Q/R construir  ·  J astillero  ·  G bruma  ·  F5 guardar"
 	if controls.touch_enabled:
 		guide = "Arrastra a la derecha para mirar."
 	elif raft.pilot != id:

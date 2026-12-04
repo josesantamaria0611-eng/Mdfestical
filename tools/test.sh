@@ -16,6 +16,7 @@ python3 asset_factory/validators/glb.py game/assets/models/*.glb game/assets/mod
 if grep -E 'ERROR|SCRIPT ERROR' "$test_dir/import.log"; then exit 1; fi
 timeout 25 "$godot_bin" --headless --path game --script res://tests/smoke.gd
 timeout 20 "$godot_bin" --headless --path game --script res://tests/art_contracts.gd
+timeout 25 "$godot_bin" --headless --path game --script res://tests/shipyard.gd
 export XDG_DATA_HOME="$test_dir/host"
 mkdir -p "$XDG_DATA_HOME"
 "$godot_bin" --headless --path game -- --dedicated --port=24631 > "$test_dir/host.log" 2>&1 &

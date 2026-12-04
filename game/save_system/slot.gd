@@ -1,5 +1,6 @@
 extends RefCounted
 
+const Catalog := preload("res://sailing/fitting_catalog.gd")
 const PATH := "user://mdfestical-r01.save"
 const VERSION := 1
 
@@ -24,6 +25,8 @@ static func read() -> Dictionary:
 		return {}
 	var state: Variant = envelope.get("state")
 	if state is Dictionary and state.get("seed") is int and state.get("position") is Vector3 			and state.get("world") is Dictionary and state.get("inventory") is Dictionary 			and state.get("world").get("raft") is Transform3D 			and state.get("world").get("anchor") is bool 			and state.get("world").get("taken") is Array and state.get("world").get("opened") is Array:
+		if state.world.has("fittings") and not Catalog.valid(state.world.fittings):
+			return {}
 		var plan: Variant = state.get("world").get("plan")
 		if plan is Array and not plan.is_empty() and plan.size() <= 81:
 			var cells: Dictionary = {}

@@ -1,6 +1,10 @@
 extends CanvasLayer
 
+const FittingPanel := preload("res://interface/fitting_panel.gd")
+
 var command: Callable
+var select_fitting: Callable
+var fitting_panel: FittingPanel
 var move_vector := Vector2.ZERO
 var look_delta := Vector2.ZERO
 var up := false
@@ -36,6 +40,14 @@ func _ready() -> void:
 	note.add_theme_font_size_override("font_size", 18)
 	note.add_theme_constant_override("outline_size", 5)
 	add_child(note)
+	fitting_panel = FittingPanel.new()
+	fitting_panel.select_fitting = select_fitting
+	fitting_panel.close_panel = func() -> void: command.call("yard")
+	add_child(fitting_panel)
+	fitting_panel.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+	fitting_panel.offset_right = -22
+	fitting_panel.offset_left = -397
+	fitting_panel.offset_top = 82 if touch_enabled else 20
 	if touch_enabled:
 		touch_layout()
 
@@ -70,7 +82,7 @@ func touch_layout() -> void:
 	actions.offset_right = -24
 	actions.offset_bottom = -23
 	for row: Array in [["Usar", "Timón", "Ancla"], ["Construir", "Pieza", "Quitar"],
-			["Ascender", "Descender", "Guardar"]]:
+			["Ascender", "Descender", "Guardar"], ["Astillero", "Bruma"]]:
 		var strip := HBoxContainer.new()
 		actions.add_child(strip)
 		for title: String in row:
@@ -86,7 +98,8 @@ func touch_layout() -> void:
 				button.button_up.connect(func() -> void: down = false)
 			else:
 				var action: String = {"Usar":"use","Timón":"helm","Ancla":"anchor",
-					"Construir":"editor","Pieza":"add","Quitar":"remove","Guardar":"save"}[title]
+					"Construir":"editor","Pieza":"add","Quitar":"remove","Guardar":"save",
+					"Astillero":"yard","Bruma":"fire"}[title]
 				button.pressed.connect(func() -> void: command.call(action))
 	var back := Button.new()
 	back.text = "Salir"
