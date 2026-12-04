@@ -1,6 +1,6 @@
 # Contenido visual de MDFESTICAL
 
-Para continuar la reconstrucción visual, empieza por el [relevo R02](docs/HANDOFF_R02.md). Contiene la rama de partida, la evidencia jugable y las prioridades vigentes.
+Para continuar la reconstrucción visual, empieza por el [relevo R02](docs/HANDOFF_R02.md) y su continuación [R02b](docs/HANDOFF_R02B.md), que documenta la locomoción, el casco continuo, el astillero físico y lo que queda pendiente. La propuesta de fusión con VEYRAKHEN está en [FUSION_VEYRAKHEN.md](docs/FUSION_VEYRAKHEN.md).
 
 ## Directrices iniciales de R01
 

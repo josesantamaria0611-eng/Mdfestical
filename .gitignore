@@ -4,3 +4,7 @@ builds/
 asset_factory/previews/
 
 asset_factory/vendor/
+
+# Texturas que Godot extrae al importar los GLB
+game/assets/models/**/*.png
+game/assets/models/**/*.png.import

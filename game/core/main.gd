@@ -40,6 +40,8 @@ var clock := 0.0
 var snapshot_time := 0.0
 var yaw := -PI / 2
 var pitch := -.38
+## Segundos desde la última entrada de cámara; al timón la cámara vuelve a popa tras una pausa.
+var look_rest := 0.0
 var next_command_at: Dictionary = {}
 var command_queue: Array[Dictionary] = []
 var local_notice := ""
@@ -447,6 +449,8 @@ func stick_vector(horizontal: JoyAxis, vertical: JoyAxis) -> Vector2:
 	return value if value.length_squared() > .045 else Vector2.ZERO
 
 func look_at_input(delta: Vector2) -> void:
+	if delta.length_squared() > 1e-8:
+		look_rest = 0.0
 	yaw = wrapf(yaw - delta.x, -PI, PI)
 	pitch = clampf(pitch - delta.y, -1.13, .56)
 
@@ -637,16 +641,25 @@ func _process(delta: float) -> void:
 	if piloting:
 		focus += bow*1.79
 		focus.y += .14
+		look_rest += delta
+		if look_rest > 1.4 and not yard_open:
+			yaw = lerp_angle(yaw, raft.deck.rotation.y, 1.0 - exp(-delta * 1.3))
 	camera.fov = lerpf(camera.fov, 57.0 if piloting else (62.0 if player.position.y < -.85 else 66.0),
 		minf(delta * 3.0, 1.0))
 	var reverse := Vector3(0, -sin(pitch), cos(pitch)).rotated(Vector3.UP, yaw)
-	var desired := focus + reverse * (6.2 if piloting else (4.6 if player.position.y > -.6 else 2.8))
+	var reach := 6.2 + clampf(absf(raft.speed) * .22, 0.0, 1.5)
+	var desired := focus + reverse * (reach if piloting else (4.6 if player.position.y > -.6 else 2.8))
 	if piloting:
 		desired += Vector3.RIGHT.rotated(Vector3.UP, yaw) * 2.55 + Vector3.UP * .26
 	var ray := PhysicsRayQueryParameters3D.create(focus, desired)
 	ray.exclude = [player.get_rid()]
 	var obstacle := stage.get_world_3d().direct_space_state.intersect_ray(ray)
-	camera.position = desired if obstacle.is_empty() else obstacle.position.lerp(focus, .12)
+	var placed: Vector3 = desired if obstacle.is_empty() else obstacle.position.lerp(focus, .12)
+	# Al timón se amortigua el cabeceo de la balsa para que el horizonte no tiemble.
+	if piloting and camera.position.distance_to(placed) < 3.0:
+		camera.position = camera.position.lerp(placed, 1.0 - exp(-delta * 7.0))
+	else:
+		camera.position = placed
 	if camera.position.distance_squared_to(focus) > .001:
 		camera.look_at(focus)
 	var eye := get_viewport().get_camera_3d().global_position

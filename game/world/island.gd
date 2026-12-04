@@ -1,6 +1,14 @@
 extends Node3D
 
 const WORKSHOP := preload("res://assets/models/naval/dock_pavilion_r02.glb")
+const SLIPWAY := preload("res://assets/models/naval/shipyard_slipway_r02.glb")
+const BENCH := preload("res://assets/models/naval/shipyard_bench_r02.glb")
+const LUMBER := preload("res://assets/models/naval/shipyard_lumber_r02.glb")
+const SAWHORSE := preload("res://assets/models/naval/shipyard_sawhorse_r02.glb")
+const RIGGING := preload("res://assets/models/naval/shipyard_rigging_r02.glb")
+## Centro del astillero en tierra; la vegetación generada deja libre este patio.
+const YARD_CENTER := Vector2(18.0, 9.6)
+const YARD_RADIUS := 4.3
 const STACK := preload("res://assets/models/amber_stacks_r02.glb")
 const SALTWIND := preload("res://assets/models/saltwind_tree_r02.glb")
 const SCRUB := preload("res://assets/models/jade_scrub_r02.glb")
@@ -73,7 +81,7 @@ func setup(world_seed: int) -> void:
 		point.y = height(point.x, point.z)
 		var ground_slope := Vector2(height(point.x+.65, point.z)-point.y, height(point.x,point.z+.65)-point.y).length()
 		var moisture := noise.get_noise_2d(point.x*.32+325,point.z*.32)
-		if point.y > .68 and point.y < 7.5 and ground_slope < .68 and moisture > -.43 				and Vector2(point.x - 5, point.z + 10).length() > 10.0 				and not (point.x > 14 and absf(point.z) < 5):
+		if point.y > .68 and point.y < 7.5 and ground_slope < .68 and moisture > -.43 				and Vector2(point.x - 5, point.z + 10).length() > 10.0 				and not (point.x > 14 and absf(point.z) < 5) and not in_yard(point):
 			var scale := rng.randf_range(.68, 1.33)
 			var angle := rng.randf() * TAU
 			palms.append(Transform3D(Basis(Vector3.UP, angle).scaled(Vector3.ONE * scale), point))
@@ -87,7 +95,7 @@ func setup(world_seed: int) -> void:
 		var angle := index * TAU / 13.0 + rng.randf_range(-.12, .12)
 		var radius := rng.randf_range(14.2, 24.0)
 		var point := Vector3(cos(angle)*radius, 0, sin(angle)*radius / .82)
-		if Vector2(point.x - 5, point.z + 10).length() > 9.0 and not (point.x > 13 and absf(point.z) < 7):
+		if Vector2(point.x - 5, point.z + 10).length() > 9.0 and not (point.x > 13 and absf(point.z) < 7) and not in_yard(point):
 			point.y = height(point.x, point.z) - .32
 			decorate(BOULDER, point, rng.randf_range(.65, 1.8), rng.randf() * TAU)
 	var landmark := decorate(COAST_ARCH, Vector3(20.5, height(20.5, -11) - .42, -11), 2.12, -.49)
@@ -111,7 +119,8 @@ func setup(world_seed: int) -> void:
 		lamp.omni_range = 4.7
 		shop.add_child(lamp)
 		lamp.position = Vector3(side*.92,2.34,.68)
-	add_resource("yard_cedar", Vector3(20.9,height(20.9,5.45)+.4,5.45), "supplies", Color("#caab76"))
+	build_shipyard()
+	add_resource("yard_cedar", Vector3(15.6,height(15.6,11.6)+.78,11.6), "supplies", Color("#caab76"))
 	temple("land", Vector3(5, 3.15, -10))
 	temple("sea", Vector3(42, -8.75, 2))
 	add_resource("wood_beach", Vector3(20, height(20, 1) + .55, 1), "wood", Color("#b87841"))
@@ -126,12 +135,12 @@ func dress_amber_shore(rng: RandomNumberGenerator) -> void:
 		for ledge: MeshInstance3D in stack.find_children("*", "MeshInstance3D", true, false):
 			ledge.create_trimesh_collision()
 	for focus: Vector2 in [Vector2(17,-8),Vector2(13,-15),Vector2(-7,-15),Vector2(-10,-3),
-			Vector2(9,5.8),Vector2(-17,0),Vector2(15.5,13.1),Vector2(-1.1,8.2)]:
+			Vector2(9,5.8),Vector2(-17,0),Vector2(14.2,14.6),Vector2(-1.1,8.2)]:
 		decorate(SALTWIND,Vector3(focus.x,height(focus.x,focus.y)-.29,focus.y),
 			rng.randf_range(.91,1.36),rng.randf()*TAU)
 	var brushes: Array[Transform3D] = []
 	for cluster: Vector2 in [Vector2(20,-10),Vector2(15.4,-5.4), Vector2(13.0,4.6),
-			Vector2(1,-4.3),Vector2(-7,-6.4),Vector2(10,11.0),Vector2(16,8.5)]:
+			Vector2(1,-4.3),Vector2(-7,-6.4),Vector2(10,11.0),Vector2(12.6,9.4)]:
 		for index in (6 + decorative_density * 4):
 			var heading := index * 2.39996 + rng.randf()*.75
 			var offset := Vector2(cos(heading),sin(heading))*rng.randf_range(.35,3.5)
@@ -259,6 +268,28 @@ func terrain() -> void:
 	ground.material_override = ground_material
 	add_child(ground)
 	ground.create_trimesh_collision()
+
+func in_yard(point: Vector3) -> bool:
+	return Vector2(point.x, point.z).distance_to(YARD_CENTER) < YARD_RADIUS
+
+## Astillero físico: grada con casco en obra y cabria, banco de carpintero, madera,
+## caballetes y rincón de jarcia. Las colisiones vienen de las piezas -colonly del GLB.
+func build_shipyard() -> void:
+	var slip_x := 19.4
+	decorate(SLIPWAY, Vector3(slip_x, maxf(height(slip_x, 10.0), .45) + .03, 10.0), 1.0, 0.0)
+	var bench: Node3D
+	for entry: Array in [[BENCH, Vector2(17.3, 7.3), .35], [LUMBER, Vector2(15.6, 11.6), -.2],
+			[SAWHORSE, Vector2(17.6, 12.6), .95], [RIGGING, Vector2(19.4, 6.8), -.5]]:
+		var site: Vector2 = entry[1]
+		var piece := decorate(entry[0], Vector3(site.x, height(site.x, site.y) - .03, site.y), 1.0, entry[2])
+		if entry[0] == BENCH:
+			bench = piece
+	var lantern := OmniLight3D.new()
+	lantern.light_color = Color("#ffb36b")
+	lantern.light_energy = .8
+	lantern.omni_range = 5.5
+	bench.add_child(lantern)
+	lantern.position = Vector3(-.85, 1.8, -.45)
 
 func decorate(scene: PackedScene, point: Vector3, size: float, yaw: float) -> Node3D:
 	var model := scene.instantiate() as Node3D
