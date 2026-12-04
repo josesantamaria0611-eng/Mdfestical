@@ -355,30 +355,22 @@ def skull_section(height):
 
 
 scalp=[]
-for row in range(34):
-    t=row/33
-    for i in range(72):
-        a=i*math.tau/72
+for row in range(38):
+    t=row/37
+    for i in range(96):
+        a=i*math.tau/96
         front=max(0.,-math.sin(a))
         rear=max(0.,math.sin(a))
-        hairline=1.672+.062*front-.068*rear+.005*math.cos(a*4)
+        hairline=1.672+.060*front-.061*rear+.005*math.cos(a*4)
         height=hairline+(1.795-hairline)*t
         _,center,wide,deep=skull_section(height)
-        lift=.009+.006*math.sin(t*math.pi)
-        scalp.append(((wide+lift)*math.cos(a),center+(deep+lift)*math.sin(a),height+.013*t))
-scalp_faces=[(r*72+i,r*72+(i+1)%72,(r+1)*72+(i+1)%72,(r+1)*72+i) for r in range(33) for i in range(72)]
-model("Cabellera esculpida",scalp,scalp_faces,hair,constant("head"))
-for i in range(13):
-    x0=(i-6)*.014
-    tips=[]
-    for j in range(15):
-        t=j/14
-        x=x0*(1-.62*t)+.041*t-.026*math.sin(t*3.14159)
-        y=-.058+.162*t
-        z=1.752 + .072*math.sin(math.pi*t*.96)-abs(x0)*.29
-        tip=.002+.015*math.sin(math.pi*(.19+.80*t))
-        tips.append(((x,y,z),tip,tip*.68))
-    tube("Mechón barrido",tips,10,hair_edge if i%6==0 else hair,constant("head"))
+        sweep=math.sin(17*a+5*t+1.5*math.sin(a*2))
+        lift=(.009+(.006+.003*sweep)*math.sin(t*math.pi))*(1.-t**14)
+        scalp.append(((wide+lift)*math.cos(a),center+(deep+lift)*math.sin(a),height+.014*t))
+scalp_faces=[(r*96+i,r*96+(i+1)%96,(r+1)*96+(i+1)%96,(r+1)*96+i) for r in range(37) for i in range(96)]
+scalp_faces.append(tuple(range(len(scalp)-96,len(scalp))))
+model("Cabello continuo peinado hacia atrás",scalp,scalp_faces,hair,constant("head"))
+
 
 def consolidate_skin():
     parts=[obj for obj in rig.children if obj.type=="MESH"]
@@ -409,27 +401,45 @@ def aim_bone(bone, direction):
     bone.rotation_quaternion = neutral.inverted() @ world
 
 
-def plant_leg(side, y, lift):
-    thigh = rig.pose.bones["thigh_"+side]
-    knee = rig.pose.bones["calf_"+side]
-    foot = rig.pose.bones["foot_"+side]
+def reach_pair(upper, lower, goal, bend):
     bpy.context.view_layer.update()
-    hip = thigh.head.copy()
-    goal = foot.bone.head_local.copy()
-    goal.y += y
-    goal.z += lift
-    reach = goal - hip
-    distance = max(.15, min(reach.length, thigh.length + knee.length - .002))
+    base = upper.head.copy()
+    reach = goal - base
+    distance = max(abs(upper.length-lower.length)+.003, min(reach.length, upper.length+lower.length-.002))
     axis = reach.normalized()
-    bend = Vector((0,-1,0))
-    bend = (bend - axis * bend.dot(axis)).normalized()
-    along = (thigh.length**2 - knee.length**2 + distance**2) / (2 * distance)
-    joint = hip + axis * along + bend * math.sqrt(max(0., thigh.length**2-along**2))
-    aim_bone(thigh,joint-hip)
+    bend = (bend-axis*bend.dot(axis)).normalized()
+    along = (upper.length**2-lower.length**2+distance**2)/(2*distance)
+    joint = base+axis*along+bend*math.sqrt(max(0.,upper.length**2-along**2))
+    aim_bone(upper,joint-base)
     bpy.context.view_layer.update()
-    aim_bone(knee,hip+axis*distance-joint)
+    aim_bone(lower,base+axis*distance-joint)
     bpy.context.view_layer.update()
-    aim_bone(foot,foot.bone.tail_local-foot.bone.head_local)
+
+
+def plant_leg(side, y, lift, heel):
+    foot = rig.pose.bones["foot_"+side]
+    goal = foot.bone.head_local.copy() + Vector((0,y,lift))
+    reach_pair(rig.pose.bones["thigh_"+side], rig.pose.bones["calf_"+side], goal, Vector((0,-1,0)))
+    direction = Quaternion(Vector((1,0,0)),heel) @ (foot.bone.tail_local-foot.bone.head_local)
+    aim_bone(foot,direction)
+
+
+def reach_hand(side, goal):
+    sign = 1 if side=="l" else -1
+    reach_pair(rig.pose.bones["upperarm_"+side], rig.pose.bones["lowerarm_"+side],
+               Vector(goal), Vector((sign*.35,.15,-1)))
+
+
+def stroke(p):
+    # Reach, catch, sweep and recovery in body coordinates.
+    keys=((0.,.075,-.055,1.87),(.19,.25,-.12,1.76),(.40,.45,-.235,1.42),
+          (.62,.28,-.34,1.13),(.78,.095,-.32,1.39),(1.,.075,-.055,1.87))
+    for a,b in zip(keys,keys[1:]):
+        if p <= b[0]:
+            t=(p-a[0])/(b[0]-a[0])
+            t=t*t*(3-2*t)
+            return Vector(a[1:]).lerp(Vector(b[1:]),t)
+    return Vector(keys[-1][1:])
 
 
 def animate(name, length, arm_amplitude=0, leg_amplitude=0, submerged=False, jump=False, helm=False, task=0):
@@ -470,14 +480,29 @@ def animate(name, length, arm_amplitude=0, leg_amplitude=0, submerged=False, jum
         spine = rig.pose.bones["spine_02"]
         spine.rotation_quaternion = around(spine,(0,0,1), .045*swing)
         if gait:
-            stride, height = (.33,.16) if name=="run" else (.22,.083)
+            stride, height = (.30,.143) if name=="run" else (.20,.074)
             for offset, side in ((0.,"l"),(.5,"r")):
                 t=(p+offset)%1.0
-                if t < .60:
-                    plant_leg(side, stride*(2*t/.60-1), 0.)
+                stance = .51 if name=="run" else .63
+                if t < stance:
+                    plant_leg(side, stride*(2*t/stance-1), 0., .19*math.sin(math.pi*t/stance)*t/stance)
                 else:
-                    u=(t-.60)/.40
-                    plant_leg(side, stride*math.cos(math.pi*u), height*math.sin(math.pi*u))
+                    u=(t-stance)/(1-stance)
+                    plant_leg(side, stride*math.cos(math.pi*u), height*math.sin(math.pi*u), -.27*math.sin(math.pi*u))
+        if submerged:
+            for side, sign in (("l",1),("r",-1)):
+                path = stroke((p+(0.09 if sign<0 else 0.0))%1.)
+                reach_hand(side,(sign*path.x,path.y,path.z))
+                thigh = rig.pose.bones["thigh_"+side]
+                knee = rig.pose.bones["calf_"+side]
+                foot = rig.pose.bones["foot_"+side]
+                kick = math.sin(phase*2)*sign
+                thigh.rotation_quaternion=around(thigh,(1,0,0),.16*kick)
+                knee.rotation_quaternion=around(knee,(1,0,0),.12+.15*max(0,kick))
+                foot.rotation_quaternion=around(foot,(1,0,0),.32)
+        if helm:
+            for side, sign in (("l",1),("r",-1)):
+                reach_hand(side,(sign*.207,-.49,1.15+.009*swing))
         pelvis.keyframe_insert(data_path="location",frame=frame,group=pelvis.name)
         for bone in rig.pose.bones:
             bone.keyframe_insert(data_path="rotation_quaternion", frame=frame, group=bone.name)

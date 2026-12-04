@@ -2,6 +2,8 @@ extends Node3D
 
 const MARINER := preload("res://assets/models/mariner_r02.glb")
 var animator: AnimationPlayer
+var actor: Node3D
+var swim_pitch := 0.0
 var previous := Vector3.ZERO
 var primed := false
 var motion := 0.0
@@ -10,7 +12,7 @@ var gesture := 0.0
 var jump_time := 0.0
 
 func _ready() -> void:
-	var actor := MARINER.instantiate() as Node3D
+	actor = MARINER.instantiate() as Node3D
 	add_child(actor)
 	actor.rotation.y = PI
 	animator = actor.find_child("AnimationPlayer", true, false) as AnimationPlayer
@@ -44,7 +46,13 @@ func present(delta: float, feet: Vector3, water_level: float, pilot: bool, rise:
 		animator.speed_scale = lerpf(animator.speed_scale, playback, minf(delta * 8.0, 1.0))
 	jump_time = minf(.85, jump_time + delta) if airborne else 0.0
 	var submerged := feet.y + .8 < water_level
-	rotation.x = lerpf(rotation.x, -.84 if submerged and not pilot else 0.0, minf(delta * 5.0, 1.0))
+	var horizontal := -1.39 if rise >= -.1 else -1.90
+	var target_pitch := horizontal if submerged and not pilot else 0.0
+	swim_pitch = lerpf(swim_pitch, target_pitch, 1.0 - exp(-delta * 5.1))
+	var tilt := Basis(Vector3.RIGHT, swim_pitch)
+	var pivot := Vector3.UP * .88
+	actor.position = pivot - tilt * pivot
+	actor.basis = tilt * Basis(Vector3.UP, PI)
 	gesture = maxf(0, gesture - delta)
 	if pilot:
 		play(&"helm")

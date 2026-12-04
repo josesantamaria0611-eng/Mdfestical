@@ -347,7 +347,7 @@ func submit_command(command: String, cell: Vector2i) -> void:
 func world_state() -> Dictionary:
 	return {"raft": raft.deck.transform, "plan": raft.plan(), "anchor": raft.anchor,
 		"pilot": raft.pilot, "taken": island.taken, "opened": island.opened,
-		"fittings": raft.fit_state(), "range": naval_range.state()}
+		"fittings": raft.fit_state(), "range": naval_range.state(), "steering": raft.steering}
 
 func apply_world(state: Dictionary) -> void:
 	raft.deck.transform = state.raft
@@ -355,6 +355,7 @@ func apply_world(state: Dictionary) -> void:
 	raft.apply_fittings(state.get("fittings", FittingCatalog.BASIC))
 	naval_range.apply_state(state.get("range", {}))
 	raft.anchor = state.anchor
+	raft.steering = clampf(float(state.get("steering", 0.0)), -1.0, 1.0)
 	raft.pilot = state.get("pilot", 0) if not multiplayer.is_server() else 0
 	island.apply_progress(state.taken, state.opened)
 
@@ -633,12 +634,14 @@ func _process(delta: float) -> void:
 	var bow := -raft.deck.global_basis.z
 	var focus := player.position + Vector3.UP * (1.05 if player.position.y < -.85 else 1.30)
 	if piloting:
-		focus += bow*.85
-		focus.y += .47
-	camera.fov = lerpf(camera.fov, 72.0 if piloting else (62.0 if player.position.y < -.85 else 66.0),
+		focus += bow*1.79
+		focus.y += .14
+	camera.fov = lerpf(camera.fov, 57.0 if piloting else (62.0 if player.position.y < -.85 else 66.0),
 		minf(delta * 3.0, 1.0))
 	var reverse := Vector3(0, -sin(pitch), cos(pitch)).rotated(Vector3.UP, yaw)
 	var desired := focus + reverse * (6.2 if piloting else (4.6 if player.position.y > -.6 else 2.8))
+	if piloting:
+		desired += Vector3.RIGHT.rotated(Vector3.UP, yaw) * 1.82 + Vector3.UP * .39
 	var ray := PhysicsRayQueryParameters3D.create(focus, desired)
 	ray.exclude = [player.get_rid()]
 	var obstacle := stage.get_world_3d().direct_space_state.intersect_ray(ray)

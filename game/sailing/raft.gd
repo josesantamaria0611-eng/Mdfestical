@@ -1,6 +1,8 @@
 extends Node3D
 
 const PLANK := preload("res://assets/models/naval/deck_live_r02.glb")
+const WHEEL := preload("res://assets/models/naval/helm_wheel_r02.glb")
+const PEDESTAL := preload("res://assets/models/naval/helm_pedestal_r02.glb")
 const PROW := preload("res://assets/models/naval/prow_r02.glb")
 const CanvasWind := preload("res://sailing/canvas_wind.gdshader")
 const Catalog := preload("res://sailing/fitting_catalog.gd")
@@ -31,6 +33,8 @@ var equipped := Vector3i.ZERO
 var owned := Vector3i.ZERO
 var rig: Node3D
 var prow: Node3D
+var wheel: Node3D
+var steering := 0.0
 var prow_cell := Vector2i(99, 99)
 var canvas_finishes: Array[ShaderMaterial] = []
 var cannon: Node3D
@@ -44,6 +48,10 @@ var ghost := MeshInstance3D.new()
 func _ready() -> void:
 	add_child(deck)
 	deck.sync_to_physics = false
+	deck.add_child(PEDESTAL.instantiate())
+	wheel = WHEEL.instantiate()
+	deck.add_child(wheel)
+	wheel.position = Vector3(0, 1.30, -.49)
 	rebuild_rig()
 	install(KEEL)
 	install(Vector2i(0, 1))
@@ -78,6 +86,7 @@ func rebuild_rig() -> void:
 			canvas_finishes.append(variant)
 
 func animate_canvas(time: float) -> void:
+	wheel.rotation.z = -steering * .77
 	for cloth: ShaderMaterial in canvas_finishes:
 		cloth.set_shader_parameter("sea_time", time)
 		cloth.set_shader_parameter("gust", clampf(absf(speed) / 6.0, .17, 1.0))
@@ -230,6 +239,7 @@ func apply_plan(cells: Array) -> void:
 		install(Vector2i(int(coordinates[0]), int(coordinates[1])))
 
 func sail(delta: float, water: Node3D, island: Node3D, controls: Vector2) -> void:
+	steering = lerpf(steering, controls.x, 1.0 - exp(-delta * 6.5))
 	var forward := -deck.global_basis.z
 	forward.y = 0
 	forward = forward.normalized()

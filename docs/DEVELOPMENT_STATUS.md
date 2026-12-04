@@ -16,3 +16,17 @@ La entrega incluye presets para Windows x86-64, Android ARM64 y servidor Linux x
 ## Revisión artística
 
 La ensenada incorpora un arco de caliza propio, rocas costeras, agua con transición por profundidad, nubes y espuma. La balsa lleva una vela de lona, mástil, obenques y veta procedural en la cubierta. El templo sumergido está rodeado de abanicos de coral, algas, rocas y peces decorativos. La luz de superficie dibuja cáusticas aproximadas en el lecho. Las capturas se renderizan en Godot.
+
+### Revisión de movimiento y timón de R02
+
+La cartógrafa usa una malla de pelo continua, zancadas con objetivos de apoyo y brazadas con fases de alcance, tracción y recuperación. La inclinación del cuerpo en el agua se interpola alrededor de la cadera. La balsa jugable muestra un timón original de Blender con rueda animada y una cámara desplazada a estribor. El panel del astillero reúne las opciones en tres pestañas de aparejo, casco y artillería.
+
+Para grabar la marcha, la natación y la navegación a 24 FPS en una sesión gráfica:
+
+```sh
+godot --path game --rendering-method gl_compatibility --resolution 960x540 \
+  --fixed-fps 24 --write-movie /tmp/mdfestical-movimiento.avi \
+  --script res://tests/motion_review.gd
+```
+
+El metraje usa cámaras laterales de revisión para marcha y natación. La secuencia de navegación usa la cámara jugable. El casco conserva la construcción modular de la balsa. La continuidad visual del casco con módulos personalizados y la precisión de las manos sobre la rueda durante el giro siguen en revisión.

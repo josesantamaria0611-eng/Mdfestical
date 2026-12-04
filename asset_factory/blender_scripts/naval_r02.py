@@ -549,3 +549,21 @@ for beam_index in range(9):
           [(width,y,.215+.18*t*t),(width*.95,y+.091,.216+.18*t*t)],oak,.065)
 tube("Remate de proa",[(0,1.34,.33),(0,1.54,.48),(.016,1.57,.60),(0,1.48,.633)],.048,bronze,11)
 finish("prow_r02")
+
+reset()
+tube("Columna tallada de gobierno",[(0,.52,.125),(0,.54,.49),(0,.56,.92),(0,.54,1.21)],.10,teak,14)
+for z in (.23,.91,1.13):
+    ring=[(.108*math.cos(i*math.tau/32),.54+.108*math.sin(i*math.tau/32),z) for i in range(33)]
+    tube("Collar de latón",ring,.025,bronze,9)
+finish("helm_pedestal_r02")
+
+reset()
+for radius,thickness,surface in ((.267,.031,rail),(.251,.014,bronze)):
+    ring=[(radius*math.cos(i*math.tau/48),0., radius*math.sin(i*math.tau/48)) for i in range(49)]
+    tube("Aro de gobierno",ring,thickness,surface,11)
+for spoke in range(8):
+    a=spoke*math.tau/8
+    points=[(radius*math.cos(a),0.,radius*math.sin(a)) for radius in (.04,.144,.22,.31)]
+    tube("Radio y empuñadura",points,.022,teak,10)
+tube("Buje",[(0,-.078,0),(0,.084,0)],.075,bronze,16)
+finish("helm_wheel_r02")
