@@ -30,17 +30,26 @@ func _ready() -> void:
 	content.add_child(title)
 	balance = Label.new()
 	content.add_child(balance)
+	var scroll := ScrollContainer.new()
+	scroll.custom_minimum_size.y = 445
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.follow_focus = true
+	content.add_child(scroll)
+	var options := VBoxContainer.new()
+	options.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	options.add_theme_constant_override("separation", 4)
+	scroll.add_child(options)
 	for slot in 3:
 		var section := Label.new()
 		section.text = SLOT_LABELS[slot]
 		section.add_theme_color_override("font_color", Color("#88b9ae"))
-		content.add_child(section)
+		options.add_child(section)
 		for tier in 3:
 			var button := Button.new()
 			button.alignment = HORIZONTAL_ALIGNMENT_LEFT
 			button.custom_minimum_size.y = 43
 			button.pressed.connect(func() -> void: select_fitting.call(slot, tier))
-			content.add_child(button)
+			options.add_child(button)
 			rows.append(button)
 	var close := Button.new()
 	close.text = "Cerrar"
