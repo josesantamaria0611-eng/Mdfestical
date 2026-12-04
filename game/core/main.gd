@@ -428,7 +428,7 @@ func _physics_process(delta: float) -> void:
 		for player_id: int in avatars:
 			var player: Explorer = avatars[player_id]
 			if player_id == raft.pilot:
-				player.position = raft.deck.to_global(Vector3(0, .15, 0))
+				player.position = raft.deck.to_global(Raft.HELM_STAND)
 				player.model.rotation.y = raft.deck.rotation.y
 				player.velocity = Vector3.ZERO
 			else:
@@ -579,14 +579,15 @@ func execute(id: int, command: String, cell: Vector2i) -> void:
 				player.position = raft.deck.to_global(Vector3(1.65, .35, 0))
 			elif raft.pilot == 0 and player.position.distance_to(raft.deck.position) <= 4.0:
 				raft.pilot = id
-				player.position = raft.deck.to_global(Vector3(0, .15, 0))
+				player.position = raft.deck.to_global(Raft.HELM_STAND)
 		"anchor":
 			if raft.pilot == id:
 				raft.anchor = not raft.anchor
 		"add", "remove":
 			if absi(cell.x) > Raft.BOUND or absi(cell.y) > Raft.BOUND:
 				return
-			if not raft.anchor or player.position.distance_to(raft.deck.to_global(raft.local_cell(cell))) > 4.4:
+			var build_origin := raft.deck.global_position if raft.pilot == id else player.global_position
+			if not raft.anchor or build_origin.distance_to(raft.deck.to_global(raft.local_cell(cell))) > 4.4:
 				player.message = "Fondea la balsa y acércate a la pieza."
 				return
 			if command == "add" and player.inventory.wood > 0 and raft.can_install(cell):
@@ -641,7 +642,7 @@ func _process(delta: float) -> void:
 	var reverse := Vector3(0, -sin(pitch), cos(pitch)).rotated(Vector3.UP, yaw)
 	var desired := focus + reverse * (6.2 if piloting else (4.6 if player.position.y > -.6 else 2.8))
 	if piloting:
-		desired += Vector3.RIGHT.rotated(Vector3.UP, yaw) * 1.82 + Vector3.UP * .39
+		desired += Vector3.RIGHT.rotated(Vector3.UP, yaw) * 2.55 + Vector3.UP * .26
 	var ray := PhysicsRayQueryParameters3D.create(focus, desired)
 	ray.exclude = [player.get_rid()]
 	var obstacle := stage.get_world_3d().direct_space_state.intersect_ray(ray)

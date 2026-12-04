@@ -9,9 +9,11 @@ func _initialize() -> void:
 	run.call_deferred()
 
 func run() -> void:
+	root.size = Vector2i(960, 540)
 	game = Main.instantiate()
 	root.add_child(game)
 	game.start_world(41, {})
+	root.scaling_3d_scale = .72
 	player = game.avatars[1]
 	camera = Camera3D.new()
 	camera.fov = 51.0
@@ -21,6 +23,8 @@ func run() -> void:
 	await track(Vector3(47.0, -4.5, 19.0), Vector3(3.5, 0.55, -1.5), 2.7)
 	player.position = game.raft.deck.position + Vector3(0, 0.22, 0.43)
 	game.camera.make_current()
+	game.yaw = -PI * .5
+	game.pitch = -.23
 	game.execute(1, "helm", Vector2i.ZERO)
 	game.execute(1, "anchor", Vector2i.ZERO)
 	Input.action_press("forward")
@@ -29,6 +33,11 @@ func run() -> void:
 	await create_timer(2.0).timeout
 	Input.action_release("right")
 	Input.action_release("forward")
+	await RenderingServer.frame_post_draw
+	var path := OS.get_environment("MDF_HELM_SCREENSHOT")
+	if not path.is_empty() and root.get_texture().get_image().save_png(path) != OK:
+		quit(1)
+		return
 	quit()
 
 func track(start: Vector3, offset: Vector3, seconds: float) -> void:

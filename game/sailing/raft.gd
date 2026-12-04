@@ -23,6 +23,7 @@ const CANNONS := [
 ]
 const THRUST_FACTOR := [1.0, 1.19, 1.37]
 const WAVE_ROLL := [1.0, .81, .64]
+const HELM_STAND := Vector3(0, .15, .72)
 const KEEL := Vector2i.ZERO
 const STEP := 2.0
 const BOUND := 4
@@ -48,10 +49,12 @@ var ghost := MeshInstance3D.new()
 func _ready() -> void:
 	add_child(deck)
 	deck.sync_to_physics = false
-	deck.add_child(PEDESTAL.instantiate())
+	var pedestal := PEDESTAL.instantiate() as Node3D
+	deck.add_child(pedestal)
+	pedestal.position.z = HELM_STAND.z
 	wheel = WHEEL.instantiate()
 	deck.add_child(wheel)
-	wheel.position = Vector3(0, 1.30, -.49)
+	wheel.position = Vector3(0, 1.30, HELM_STAND.z - .49)
 	rebuild_rig()
 	install(KEEL)
 	install(Vector2i(0, 1))
